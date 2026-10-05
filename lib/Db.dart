@@ -97,6 +97,40 @@ class AppDb {
     );
   }
 
+/// Fix a misread plate. Merges into an existing same-day record if one exists.
+  Future<Visit> updatePlate(Visit v, String newPlate) async {
+    final d = await _database;
+    if (newPlate == v.plate) return v;
+    return d.transaction<Visit>((t) async {
+      final rows = await t.query(
+        'visits',
+        where: 'plate = ? AND day = ? AND id != ?',
+        whereArgs: [newPlate, v.day, v.id],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        await t.update(
+          'visits',
+          {'plate': newPlate, 'updated_at': _now(), 'synced': 0},
+          where: 'id = ?',
+          whereArgs: [v.id],
+        );
+        return Visit(id: v.id, plate: newPlate, day: v.day, status: v.status);
+      }
+      final other = Visit.fromMap(rows.first);
+      final status = v.status > other.status ? v.status : other.status;
+      await t.update(
+        'visits',
+        {'status': status, 'updated_at': _now(), 'synced': 0},
+        where: 'id = ?',
+        whereArgs: [other.id],
+      );
+      await t.delete('visits', where: 'id = ?', whereArgs: [v.id]);
+      return Visit(
+          id: other.id, plate: other.plate, day: other.day, status: status);
+    });
+  }
+
   Future<void> markPaid(int id) async {
     final d = await _database;
     await d.update(
@@ -105,6 +139,17 @@ class AppDb {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+Future<List<Visit>> allVisits({String q = ''}) async {
+    final d = await _database;
+    final rows = await d.query(
+      'visits',
+      where: q.isEmpty ? null : 'plate LIKE ?',
+      whereArgs: q.isEmpty ? null : ['%$q%'],
+      orderBy: 'day DESC, id DESC',
+    );
+    return rows.map(Visit.fromMap).toList();
   }
 
   Future<List<Visit>> todayList() async {

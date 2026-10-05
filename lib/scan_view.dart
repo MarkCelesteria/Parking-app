@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,7 +11,8 @@ import 'scanner.dart';
 /// confirmed plate (2 matching frames, then a cooldown).
 class ScanView extends StatefulWidget {
   final void Function(String plate) onPlate;
-  const ScanView({super.key, required this.onPlate});
+  final bool Function()? isPaused;
+  const ScanView({super.key, required this.onPlate, this.isPaused});
 
   @override
   State<ScanView> createState() => _ScanViewState();
@@ -25,7 +28,7 @@ class _ScanViewState extends State<ScanView> {
   String _msg = 'Starting camera...';
 
   // Visible/scanned box as a fraction of the camera image.
-  static const _bw = 0.85, _bh = 0.18;
+  static const _bw = 0.85, _bh = 0.24;
   static const _roi = Rect.fromLTRB(
       (1 - _bw) / 2, (1 - _bh) / 2, (1 + _bw) / 2, (1 + _bh) / 2);
 
@@ -65,17 +68,58 @@ class _ScanViewState extends State<ScanView> {
     }
   }
 
+  /// Crops the NV21 frame to the visible box, so OCR never sees anything else.
   InputImage? _toInput(CameraImage f) {
-    final rot = InputImageRotationValue.fromRawValue(
-        _cam!.description.sensorOrientation);
+    final deg = _cam!.description.sensorOrientation;
+    final rot = InputImageRotationValue.fromRawValue(deg);
     if (rot == null || f.planes.length != 1) return null;
+    final w = f.width, h = f.height;
+    final stride = f.planes.first.bytesPerRow;
+    final src = f.planes.first.bytes;
+    if (src.length < stride * h * 3 ~/ 2) return null;
+
+    // box (upright fractions) -> sensor-space fractions
+    final l = _roi.left, t = _roi.top, r = _roi.right, b = _roi.bottom;
+    double sl, sr, st, sb;
+    switch (deg) {
+      case 90:
+        sl = t; sr = b; st = 1 - r; sb = 1 - l;
+        break;
+      case 270:
+        sl = 1 - b; sr = 1 - t; st = l; sb = r;
+        break;
+      case 180:
+        sl = 1 - r; sr = 1 - l; st = 1 - b; sb = 1 - t;
+        break;
+      default:
+        sl = l; sr = r; st = t; sb = b;
+    }
+    final x0 = (sl * w).floor() & ~1;
+    final y0 = (st * h).floor() & ~1;
+    final cw = ((sr * w).floor() & ~1) - x0;
+    final ch = ((sb * h).floor() & ~1) - y0;
+    if (cw < 16 || ch < 16) return null;
+
+    final out = Uint8List(cw * ch * 3 ~/ 2);
+    var o = 0;
+    for (var y = 0; y < ch; y++) {
+      final s = (y0 + y) * stride + x0;
+      out.setRange(o, o + cw, src, s);
+      o += cw;
+    }
+    final uv = stride * h;
+    for (var y = 0; y < ch ~/ 2; y++) {
+      final s = uv + (y0 ~/ 2 + y) * stride + x0;
+      out.setRange(o, o + cw, src, s);
+      o += cw;
+    }
     return InputImage.fromBytes(
-      bytes: f.planes.first.bytes,
+      bytes: out,
       metadata: InputImageMetadata(
-        size: Size(f.width.toDouble(), f.height.toDouble()),
+        size: Size(cw.toDouble(), ch.toDouble()),
         rotation: rot,
         format: InputImageFormat.nv21,
-        bytesPerRow: f.planes.first.bytesPerRow,
+        bytesPerRow: cw,
       ),
     );
   }
@@ -83,11 +127,12 @@ class _ScanViewState extends State<ScanView> {
   Future<void> _onFrame(CameraImage f) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (_busy || !mounted || now < _pauseUntil || now - _lastMs < 150) return;
+    if (widget.isPaused?.call() ?? false) return;
     _busy = true;
     _lastMs = now;
     try {
       final img = _toInput(f);
-      final plate = img == null ? null : await _scanner.read(img, roi: _roi);
+      final plate = img == null ? null : await _scanner.read(img);
       if (plate != null && mounted) {
         if (now - _lastHit > 2000) _reads.clear();
         _lastHit = now;
