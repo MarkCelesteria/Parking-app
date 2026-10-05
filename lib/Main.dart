@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'db.dart';
 import 'mode.dart';
 import 'plate.dart';
+import 'scan_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -106,6 +107,14 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
+  Future<void> _camera() async {
+    final plate = await Navigator.push<String>(
+        context, MaterialPageRoute(builder: (_) => const ScanPage()));
+    if (!mounted || plate == null) return;
+    _ctrl.text = plate;
+    await _scan();
+  }
+
   Future<void> _pay(Visit v) async {
     await AppDb.instance.markPaid(v.id);
     if (_last?.visit.id == v.id) {
@@ -154,6 +163,10 @@ class _HomePageState extends State<HomePage> {
                 ),
                 const SizedBox(width: 12),
                 FilledButton(onPressed: _scan, child: const Text('Scan')),
+                IconButton(
+                  icon: const Icon(Icons.photo_camera),
+                  onPressed: _camera,
+                ),
               ],
             ),
             const SizedBox(height: 16),
