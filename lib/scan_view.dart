@@ -12,7 +12,8 @@ import 'scanner.dart';
 class ScanView extends StatefulWidget {
   final void Function(String plate) onPlate;
   final bool Function()? isPaused;
-  const ScanView({super.key, required this.onPlate, this.isPaused});
+  final bool torch;
+  const ScanView({super.key, required this.onPlate, this.isPaused, this.torch = false});
 
   @override
   State<ScanView> createState() => _ScanViewState();
@@ -42,6 +43,16 @@ class _ScanViewState extends State<ScanView> {
     _init();
   }
 
+  @override
+  void didUpdateWidget(ScanView old) {
+    super.didUpdateWidget(old);
+    if (old.torch != widget.torch) {
+      _cam
+          ?.setFlashMode(widget.torch ? FlashMode.torch : FlashMode.off)
+          .catchError((_) {});
+    }
+  }
+
   Future<void> _init() async {
     try {
       final cams = await availableCameras();
@@ -62,6 +73,9 @@ class _ScanViewState extends State<ScanView> {
         _cam = c;
         _msg = 'Point at a plate';
       });
+      try {
+        await c.setFlashMode(widget.torch ? FlashMode.torch : FlashMode.off);
+      } catch (_) {}
       c.startImageStream(_onFrame);
     } catch (e) {
       if (mounted) setState(() => _msg = 'Camera error: $e');

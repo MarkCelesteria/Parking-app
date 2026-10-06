@@ -98,6 +98,7 @@ class _HomePageState extends State<HomePage> {
   ScanOutcome? _last;
   List<Visit> _today = [];
   bool _camOn = false;
+  bool _torch = false;
   Visit? _editing; // non-null = editing this record's plate
   int? _recolorId; // show the color choices again for this visit id
   DateTime _holdUntil = DateTime(2000);
@@ -306,6 +307,11 @@ class _HomePageState extends State<HomePage> {
                     Icon(_camOn ? Icons.videocam : Icons.videocam_off),
                     const SizedBox(width: 8),
                     const Text('Camera'),
+                    if (_camOn)
+                      IconButton(
+                        icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
+                        onPressed: () => setState(() => _torch = !_torch),
+                      ),
                     const Spacer(),
                     Switch(
                       value: _camOn,
@@ -315,7 +321,7 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
-            if (_camOn) ScanView(onPlate: _onPlate, isPaused: _paused),
+            if (_camOn) ScanView(onPlate: _onPlate, isPaused: _paused, torch: _torch),
             const SizedBox(height: 8),
             Row(
               children: [
