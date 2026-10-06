@@ -469,6 +469,7 @@ class _HomePageState extends State<HomePage> {
             ),
             if (info.isNotEmpty) Text(info),
             if (out.isNew && !v.paid) const Text('New plate added'),
+            UnpaidBadge(visit: v, profile: _p),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Wrap(

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import 'db.dart';
 import 'plate.dart';
@@ -20,6 +23,7 @@ class _AllDataPageState extends State<AllDataPage> {
   late String _day = AppDb.instance.today();
   String _q = '';
   String? _type;
+  bool _unpaid = false;
   String? _color; // color key, '' = no color set
   TimeOfDay? _from, _to;
 
@@ -46,7 +50,7 @@ class _AllDataPageState extends State<AllDataPage> {
 
   Future<void> _load() async {
     final days = await AppDb.instance.daysWithData();
-    final all = await AppDb.instance.visitsOn(_day, q: _q);
+    final all = _unpaid ? await AppDb.instance.allUnpaid(q: _q) : await AppDb.instance.visitsOn(_day, q: _q);
     final r = all.where(_match).toList();
     if (mounted) {
       setState(() {
@@ -54,6 +58,33 @@ class _AllDataPageState extends State<AllDataPage> {
         _rows = r;
       });
     }
+  }
+
+  Future<void> _exportPdf() async {
+    final doc = pw.Document();
+    final rows = _rows;
+    doc.addPage(pw.MultiPage(
+      build: (_) => [
+        pw.Text('${_p.name} - $_day (${rows.length} records)',
+            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 8),
+        pw.TableHelper.fromTextArray(
+          headers: ['Plate', 'Details', 'Status'],
+          data: [
+            for (final v in rows)
+              [
+                v.plate,
+                visitInfo(v, _p).replaceAll('₱', 'P'),
+                v.paid ? 'PAID' : 'UNPAID',
+              ],
+          ],
+        ),
+      ],
+    ));
+    await Printing.layoutPdf(
+      onLayout: (PdfPageFormat f) => doc.save(),
+      name: 'parking_$_day.pdf',
+    );
   }
 
   Future<void> _pay(Visit v) async {
@@ -75,6 +106,7 @@ class _AllDataPageState extends State<AllDataPage> {
     );
     if (d == null) return;
     _day = ymd(d.millisecondsSinceEpoch);
+    _unpaid = false;
     _load();
   }
 
@@ -156,7 +188,16 @@ class _AllDataPageState extends State<AllDataPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('All data (${_rows.length})')),
+      appBar: AppBar(
+        title: Text('All data (${_rows.length})'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.picture_as_pdf),
+            tooltip: 'Export PDF',
+            onPressed: _rows.isEmpty ? null : _exportPdf,
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
@@ -180,7 +221,7 @@ class _AllDataPageState extends State<AllDataPage> {
             child: Row(
               children: [
                 _chip(
-                  _day == AppDb.instance.today() ? 'Today' : _day,
+                  _unpaid ? 'All days' : _day == AppDb.instance.today() ? 'Today' : _day,
                   true,
                   _pickDay,
                 ),
@@ -193,6 +234,7 @@ class _AllDataPageState extends State<AllDataPage> {
                     _load();
                   },
                 ),
+                _chip('Unpaid', _unpaid, () { _unpaid = !_unpaid; _load(); }),
                 if (_p.scanTime)
                   _chip(
                     _from == null
@@ -230,8 +272,8 @@ class _AllDataPageState extends State<AllDataPage> {
                       final v = _rows[i];
                       return ListTile(
                         title: Text(v.plate),
-                        subtitle: Text(visitInfo(v, _p)),
-                        trailing: v.paid
+                        subtitle: Text(_unpaid ? '${v.day}  ${visitInfo(v, _p)}' : visitInfo(v, _p)),
+                        trailing: (v.paid || (v.day != AppDb.instance.today() && v.paidUntil > 0))
                             ? const Chip(label: Text('PAID'))
                             : TextButton(
                                 onPressed: () => _pay(v),

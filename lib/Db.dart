@@ -365,6 +365,29 @@ class AppDb {
     return rows.map(Visit.fromMap).toList();
   }
 
+  Future<List<Visit>> unpaidBefore(Visit v) async {
+    final d = await _database;
+    final alts = lookalikes(v.plate);
+    final rows = await d.query(
+      'visits',
+      where: 'plate IN (${_qs(alts.length)}) AND day < ? AND paid_until = 0',
+      whereArgs: [...alts, v.day],
+    );
+    return rows.map(Visit.fromMap).toList();
+  }
+
+  Future<List<Visit>> allUnpaid({String q = ''}) async {
+    final d = await _database;
+    final rows = await d.query(
+      'visits',
+      where:
+          '(paid_until = 0 OR (day = ? AND paid_until <= ?))${q.isEmpty ? '' : ' AND plate LIKE ?'}',
+      whereArgs: [today(), _now(), if (q.isNotEmpty) '%$q%'],
+      orderBy: 'day DESC, id DESC',
+    );
+    return rows.map(Visit.fromMap).toList();
+  }
+
   Future<List<String>> daysWithData() async {
     final d = await _database;
     final r = await d.rawQuery('SELECT DISTINCT day FROM visits');
