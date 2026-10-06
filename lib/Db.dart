@@ -388,6 +388,19 @@ class AppDb {
     return rows.map(Visit.fromMap).toList();
   }
 
+  Future<List<Map<String, Object?>>> monthTotals() async {
+    final d = await _database;
+    return d.rawQuery(
+        'SELECT substr(day,1,7) AS m, SUM(amount) AS s, COUNT(DISTINCT day) AS n FROM visits GROUP BY m ORDER BY m DESC');
+  }
+
+  Future<List<Visit>> visitsInMonth(String ym) async {
+    final d = await _database;
+    final rows = await d.query('visits',
+        where: 'day LIKE ?', whereArgs: ['$ym-%'], orderBy: 'day, id');
+    return rows.map(Visit.fromMap).toList();
+  }
+
   Future<List<String>> daysWithData() async {
     final d = await _database;
     final r = await d.rawQuery('SELECT DISTINCT day FROM visits');

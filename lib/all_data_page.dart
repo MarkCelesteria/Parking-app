@@ -7,6 +7,7 @@ import 'db.dart';
 import 'plate.dart';
 import 'profile.dart';
 import 'visit_info.dart';
+import 'stats_page.dart';
 
 /// Host-only: records of ONE day at a time, with filters and plate search.
 class AllDataPage extends StatefulWidget {
@@ -191,6 +192,18 @@ class _AllDataPageState extends State<AllDataPage> {
       appBar: AppBar(
         title: Text('All data (${_rows.length})'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.bar_chart),
+            tooltip: 'Statistics',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => StatsPage(
+                    profile: _p,
+                    day: _unpaid ? AppDb.instance.today() : _day),
+              ),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.picture_as_pdf),
             tooltip: 'Export PDF',
