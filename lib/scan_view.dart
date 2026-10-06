@@ -48,7 +48,7 @@ class _ScanViewState extends State<ScanView> {
       final back = cams.firstWhere(
           (c) => c.lensDirection == CameraLensDirection.back,
           orElse: () => cams.first);
-      final c = CameraController(back, ResolutionPreset.veryHigh,
+      final c = CameraController(back, ResolutionPreset.high,
           enableAudio: false, imageFormatGroup: ImageFormatGroup.nv21);
       await c.initialize();
       try {
@@ -126,7 +126,7 @@ class _ScanViewState extends State<ScanView> {
 
   Future<void> _onFrame(CameraImage f) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (_busy || !mounted || now < _pauseUntil || now - _lastMs < 150) return;
+    if (_busy || !mounted || now < _pauseUntil || now - _lastMs < 200) return;
     if (widget.isPaused?.call() ?? false) return;
     _busy = true;
     _lastMs = now;

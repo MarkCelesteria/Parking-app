@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'all_data_page.dart';
 import 'db.dart';
+import 'join_page.dart';
 import 'mode.dart';
 import 'plate.dart';
 import 'profile.dart';
@@ -13,23 +15,14 @@ import 'profile_page.dart';
 import 'scan_view.dart';
 import 'visit_info.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // Desktop (for testing on your laptop) needs the FFI database factory.
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
-  final mode = await ModeStore.load();
-  Profile? profile;
-  if (mode == AppMode.host) {
-    final slot = await ModeStore.loadSlot();
-    if (slot != null) profile = await ProfileStore.load(slot);
-  } else if (mode == AppMode.join) {
-    profile = Profile.join();
-  }
-  if (profile != null) await AppDb.instance.use(profile);
-  runApp(ParkingApp(mode, profile));
+  runApp(const ParkingApp());
 }
 
 void openHome(BuildContext c, Profile p) => Navigator.pushReplacement(
@@ -37,25 +30,20 @@ void openHome(BuildContext c, Profile p) => Navigator.pushReplacement(
     MaterialPageRoute(
         builder: (_) => HomePage(mode: AppMode.host, profile: p)));
 
+void openJoinHome(BuildContext c, Profile p) => Navigator.pushReplacement(
+    c,
+    MaterialPageRoute(
+        builder: (_) => HomePage(mode: AppMode.join, profile: p)));
+
 class ParkingApp extends StatelessWidget {
-  final AppMode? mode;
-  final Profile? profile;
-  const ParkingApp(this.mode, this.profile, {super.key});
+  const ParkingApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final Widget home;
-    if (mode == null) {
-      home = const ModePage();
-    } else if (profile == null) {
-      home = const ProfilePage(onOpen: openHome);
-    } else {
-      home = HomePage(mode: mode!, profile: profile!);
-    }
     return MaterialApp(
       title: 'Parking',
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: home,
+      home: const ModePage(),
     );
   }
 }
@@ -63,35 +51,30 @@ class ParkingApp extends StatelessWidget {
 class ModePage extends StatelessWidget {
   const ModePage({super.key});
 
-  Future<void> _pick(BuildContext c, AppMode m) async {
-    await ModeStore.save(m);
-    if (!c.mounted) return;
-    if (m == AppMode.host) {
-      Navigator.pushReplacement(c,
-          MaterialPageRoute(builder: (_) => const ProfilePage(onOpen: openHome)));
-    } else {
-      final pr = Profile.join();
-      await AppDb.instance.use(pr);
-      if (!c.mounted) return;
-      Navigator.pushReplacement(
-          c, MaterialPageRoute(builder: (_) => HomePage(mode: m, profile: pr)));
-    }
-  }
-
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Choose mode')),
+        appBar: AppBar(title: const Text('Parking')),
         body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               FilledButton(
-                  onPressed: () => _pick(context, AppMode.host),
-                  child: const Text('Host (licensed)')),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const ProfilePage(onOpen: openHome)),
+                ),
+                child: const Text('Host'),
+              ),
               const SizedBox(height: 16),
               OutlinedButton(
-                  onPressed: () => _pick(context, AppMode.join),
-                  child: const Text('Join')),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const JoinPage(onOpen: openJoinHome)),
+                ),
+                child: const Text('Join'),
+              ),
             ],
           ),
         ),
@@ -116,13 +99,22 @@ class _HomePageState extends State<HomePage> {
   List<Visit> _today = [];
   bool _camOn = false;
   Visit? _editing; // non-null = editing this record's plate
+  int? _recolorId; // show the color choices again for this visit id
   DateTime _holdUntil = DateTime(2000);
+  DateTime _scrollUntil = DateTime(2000); // OCR paused while scrolling
+  final _scroll = ScrollController();
 
   Profile get _p => widget.profile;
 
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(() {
+      if (_camOn &&
+          _scroll.position.userScrollDirection != ScrollDirection.idle) {
+        setState(() => _camOn = false);
+      }
+    });
     _refresh();
   }
 
@@ -130,6 +122,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _ctrl.dispose();
     _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -150,6 +143,7 @@ class _HomePageState extends State<HomePage> {
       _toast('Enter a valid plate number');
       return;
     }
+    _focus.unfocus();
     final out = await AppDb.instance.scan(plate);
     _ctrl.clear();
     if (mounted) setState(() => _last = out);
@@ -160,6 +154,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _onPlate(String plate) async {
     HapticFeedback.mediumImpact();
     _hold();
+    _focus.unfocus();
     final out = await AppDb.instance.scan(plate);
     if (mounted) setState(() => _last = out);
     await _refresh();
@@ -178,6 +173,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _setColor(Visit v, String c) async {
     final nv = await AppDb.instance.setColor(v, c);
+    _recolorId = null;
     _hold();
     if (!mounted) return;
     setState(() {
@@ -185,6 +181,35 @@ class _HomePageState extends State<HomePage> {
         _last = ScanOutcome(nv, isNew: _last!.isNew);
       }
       if (_editing?.id == v.id) _editing = nv;
+    });
+    await _refresh();
+  }
+
+  Future<void> _delete(Visit v) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Delete ${v.plate}?'),
+        content: const Text('Removes this scan record. Use it for mistaken scans.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await AppDb.instance.deleteVisit(v.id);
+    if (!mounted) return;
+    setState(() {
+      if (_last?.visit.id == v.id) _last = null;
+      if (_editing?.id == v.id) {
+        _editing = null;
+        _ctrl.clear();
+      }
     });
     await _refresh();
   }
@@ -224,7 +249,10 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
-  bool _paused() => _editing != null || DateTime.now().isBefore(_holdUntil);
+  bool _paused() =>
+      _editing != null ||
+      DateTime.now().isBefore(_holdUntil) ||
+      DateTime.now().isBefore(_scrollUntil);
 
   @override
   Widget build(BuildContext context) {
@@ -248,32 +276,31 @@ class _HomePageState extends State<HomePage> {
                     builder: (_) => const ProfilePage(onOpen: openHome)),
               ),
             ),
-          IconButton(
-            icon: const Icon(Icons.swap_horiz),
-            onPressed: () async {
-              await ModeStore.clear();
-              if (!mounted) return;
-              Navigator.pushReplacement(context,
-                  MaterialPageRoute(builder: (_) => const ModePage()));
-            },
-          ),
         ],
       ),
       body: SingleChildScrollView(
+        controller: _scroll,
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            Row(
-              children: [
-                Icon(_camOn ? Icons.videocam : Icons.videocam_off),
-                const SizedBox(width: 8),
-                const Text('Camera'),
-                const Spacer(),
-                Switch(
-                  value: _camOn,
-                  onChanged: (v) => setState(() => _camOn = v),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => setState(() => _camOn = !_camOn),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(_camOn ? Icons.videocam : Icons.videocam_off),
+                    const SizedBox(width: 8),
+                    const Text('Camera'),
+                    const Spacer(),
+                    Switch(
+                      value: _camOn,
+                      onChanged: (v) => setState(() => _camOn = v),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
             if (_camOn) ScanView(onPlate: _onPlate, isPaused: _paused),
             const SizedBox(height: 8),
@@ -344,12 +371,44 @@ class _HomePageState extends State<HomePage> {
       leading: _p.color ? colorDot(v.color) : null,
       title: Text(v.plate),
       subtitle: info.isEmpty ? null : Text(info),
-      trailing: v.paid
-          ? const Chip(label: Text('PAID'))
-          : TextButton(
-              onPressed: () => _pay(v),
-              child: Text(payLabel(_p)),
-            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          v.paid
+              ? const Chip(label: Text('PAID'))
+              : TextButton(
+                  onPressed: () => _pay(v),
+                  child: Text(payLabel(_p)),
+                ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Delete',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _delete(v),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _colorView(Visit v) {
+    final c = v.color;
+    if (c == null || _recolorId == v.id) return _colorRow(v);
+    return InkWell(
+      onTap: () {
+        _hold();
+        setState(() => _recolorId = v.id);
+      },
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          colorDot(c, size: 24),
+          const SizedBox(width: 8),
+          Text(c[0].toUpperCase() + c.substring(1)),
+          const SizedBox(width: 4),
+          const Icon(Icons.edit, size: 14),
+        ],
+      ),
     );
   }
 
@@ -400,24 +459,30 @@ class _HomePageState extends State<HomePage> {
             if (_p.color)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: _colorRow(v),
+                child: _colorView(v),
               ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
                 children: [
                   OutlinedButton(
                     onPressed: () => _startEdit(v),
                     child: const Text('Edit'),
                   ),
-                  if (!v.paid) ...[
-                    const SizedBox(width: 12),
+                  if (!v.paid)
                     FilledButton(
                       onPressed: () => _pay(v),
                       child: Text(payLabel(_p)),
                     ),
-                  ],
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    tooltip: 'Delete',
+                    onPressed: () => _delete(v),
+                  ),
                 ],
               ),
             ),

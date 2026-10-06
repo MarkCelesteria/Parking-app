@@ -51,7 +51,11 @@ String payLabel(Profile p) {
   };
 }
 
-Widget colorDot(String? key, {double size = 16}) => Container(
+Widget colorDot(String? key, {double size = 16}) => kVehicleColors[key] == null
+    ? Icon(Icons.block, size: size + 4, color: Colors.black38)
+    : _dot(key, size);
+
+Widget _dot(String? key, double size) => Container(
       width: size,
       height: size,
       decoration: BoxDecoration(

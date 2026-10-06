@@ -159,7 +159,17 @@ class AppDb {
         until = s.first['until'] as int;
       }
     }
+    final cr = await d.query(
+      'visits',
+      columns: ['color'],
+      where: 'plate IN (${_qs(alts.length)}) AND color IS NOT NULL',
+      whereArgs: alts,
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    final lastColor = cr.isEmpty ? null : cr.first['color'] as String?;
     final id = await d.insert('visits', {
+      'color': lastColor,
       'plate': plate,
       'day': day,
       'scan_at': now,
@@ -168,7 +178,7 @@ class AppDb {
       'synced': 0,
     });
     return ScanOutcome(
-      Visit(id: id, plate: plate, day: day, scanAt: now, paidUntil: until),
+      Visit(id: id, plate: plate, day: day, scanAt: now, paidUntil: until, color: lastColor),
       isNew: true,
     );
   }
@@ -288,6 +298,11 @@ class AppDb {
       await t.delete('visits', where: 'id = ?', whereArgs: [v.id]);
       return m;
     });
+  }
+
+  Future<void> deleteVisit(int id) async {
+    final d = await _database;
+    await d.delete('visits', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<List<Visit>> allVisits({String q = ''}) async {
