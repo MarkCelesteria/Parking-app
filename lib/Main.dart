@@ -8,7 +8,10 @@ import 'all_data_page.dart';
 import 'db.dart';
 import 'mode.dart';
 import 'plate.dart';
+import 'profile.dart';
+import 'profile_page.dart';
 import 'scan_view.dart';
+import 'visit_info.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,19 +21,41 @@ void main() async {
     databaseFactory = databaseFactoryFfi;
   }
   final mode = await ModeStore.load();
-  runApp(ParkingApp(mode));
+  Profile? profile;
+  if (mode == AppMode.host) {
+    final slot = await ModeStore.loadSlot();
+    if (slot != null) profile = await ProfileStore.load(slot);
+  } else if (mode == AppMode.join) {
+    profile = Profile.join();
+  }
+  if (profile != null) await AppDb.instance.use(profile);
+  runApp(ParkingApp(mode, profile));
 }
+
+void openHome(BuildContext c, Profile p) => Navigator.pushReplacement(
+    c,
+    MaterialPageRoute(
+        builder: (_) => HomePage(mode: AppMode.host, profile: p)));
 
 class ParkingApp extends StatelessWidget {
   final AppMode? mode;
-  const ParkingApp(this.mode, {super.key});
+  final Profile? profile;
+  const ParkingApp(this.mode, this.profile, {super.key});
 
   @override
   Widget build(BuildContext context) {
+    final Widget home;
+    if (mode == null) {
+      home = const ModePage();
+    } else if (profile == null) {
+      home = const ProfilePage(onOpen: openHome);
+    } else {
+      home = HomePage(mode: mode!, profile: profile!);
+    }
     return MaterialApp(
       title: 'Parking',
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: mode == null ? const ModePage() : HomePage(mode: mode!),
+      home: home,
     );
   }
 }
@@ -41,8 +66,16 @@ class ModePage extends StatelessWidget {
   Future<void> _pick(BuildContext c, AppMode m) async {
     await ModeStore.save(m);
     if (!c.mounted) return;
-    Navigator.pushReplacement(
-        c, MaterialPageRoute(builder: (_) => HomePage(mode: m)));
+    if (m == AppMode.host) {
+      Navigator.pushReplacement(c,
+          MaterialPageRoute(builder: (_) => const ProfilePage(onOpen: openHome)));
+    } else {
+      final pr = Profile.join();
+      await AppDb.instance.use(pr);
+      if (!c.mounted) return;
+      Navigator.pushReplacement(
+          c, MaterialPageRoute(builder: (_) => HomePage(mode: m, profile: pr)));
+    }
   }
 
   @override
@@ -67,7 +100,8 @@ class ModePage extends StatelessWidget {
 
 class HomePage extends StatefulWidget {
   final AppMode mode;
-  const HomePage({super.key, required this.mode});
+  final Profile profile;
+  const HomePage({super.key, required this.mode, required this.profile});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -84,6 +118,8 @@ class _HomePageState extends State<HomePage> {
   Visit? _editing; // non-null = editing this record's plate
   DateTime _holdUntil = DateTime(2000);
 
+  Profile get _p => widget.profile;
+
   @override
   void initState() {
     super.initState();
@@ -96,6 +132,9 @@ class _HomePageState extends State<HomePage> {
     _focus.dispose();
     super.dispose();
   }
+
+  void _hold() =>
+      _holdUntil = DateTime.now().add(const Duration(seconds: _holdSec));
 
   Future<void> _refresh() async {
     final list = await AppDb.instance.todayList();
@@ -120,20 +159,32 @@ class _HomePageState extends State<HomePage> {
   /// Called by the camera for every confirmed plate.
   Future<void> _onPlate(String plate) async {
     HapticFeedback.mediumImpact();
-    _holdUntil = DateTime.now().add(const Duration(seconds: _holdSec));
+    _hold();
     final out = await AppDb.instance.scan(plate);
     if (mounted) setState(() => _last = out);
     await _refresh();
   }
 
   Future<void> _pay(Visit v) async {
-    await AppDb.instance.markPaid(v.id);
+    final nv = await AppDb.instance.pay(v);
+    _hold();
+    if (!mounted) return;
+    setState(() {
+      if (_last?.visit.id == v.id) _last = ScanOutcome(nv, isNew: false);
+      if (_editing?.id == v.id) _editing = nv;
+    });
+    await _refresh();
+  }
+
+  Future<void> _setColor(Visit v, String c) async {
+    final nv = await AppDb.instance.setColor(v, c);
+    _hold();
     if (!mounted) return;
     setState(() {
       if (_last?.visit.id == v.id) {
-        _last = ScanOutcome(v.asPaid(), isNew: false);
+        _last = ScanOutcome(nv, isNew: _last!.isNew);
       }
-      if (_editing?.id == v.id) _editing = v.asPaid();
+      if (_editing?.id == v.id) _editing = nv;
     });
     await _refresh();
   }
@@ -181,11 +232,22 @@ class _HomePageState extends State<HomePage> {
     final editing = _editing != null;
     final paidCount = _today.where((v) => v.paid).length;
     final unpaidCount = _today.length - paidCount;
+    final total = _today.fold<double>(0, (s, v) => s + v.amount);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isHost ? 'Parking · Host' : 'Parking · Join'),
+        title: Text(isHost ? 'Host · ${_p.name}' : 'Join'),
         actions: [
+          if (isHost)
+            IconButton(
+              icon: const Icon(Icons.people),
+              tooltip: 'Profiles',
+              onPressed: () => Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const ProfilePage(onOpen: openHome)),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.swap_horiz),
             onPressed: () async {
@@ -252,6 +314,7 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Text('Today: ${_today.length}'),
                   Text('Paid: $paidCount   Unpaid: $unpaidCount'),
+                  if (_p.price > 0) Text('₱${total.toStringAsFixed(0)}'),
                 ],
               ),
               const Divider(),
@@ -262,20 +325,12 @@ class _HomePageState extends State<HomePage> {
                   label: const Text('Recent 10 · View all data'),
                   onPressed: () => Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const AllDataPage()),
+                    MaterialPageRoute(
+                        builder: (_) => AllDataPage(profile: _p)),
                   ).then((_) => _refresh()),
                 ),
               ),
-              for (final v in _today.take(10))
-                ListTile(
-                  title: Text(v.plate),
-                  trailing: v.paid
-                      ? const Chip(label: Text('PAID'))
-                      : TextButton(
-                          onPressed: () => _pay(v),
-                          child: const Text('Mark paid'),
-                        ),
-                ),
+              for (final v in _today.take(10)) _tile(v),
             ],
           ],
         ),
@@ -283,8 +338,48 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _tile(Visit v) {
+    final info = visitInfo(v, _p);
+    return ListTile(
+      leading: _p.color ? colorDot(v.color) : null,
+      title: Text(v.plate),
+      subtitle: info.isEmpty ? null : Text(info),
+      trailing: v.paid
+          ? const Chip(label: Text('PAID'))
+          : TextButton(
+              onPressed: () => _pay(v),
+              child: Text(payLabel(_p)),
+            ),
+    );
+  }
+
+  Widget _colorRow(Visit v) => Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final e in kVehicleColors.entries)
+            GestureDetector(
+              onTap: () => _setColor(v, e.key),
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: e.value,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: v.color == e.key ? Colors.indigo : Colors.black26,
+                    width: v.color == e.key ? 3 : 1,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+
   Widget _resultCard(ScanOutcome out) {
     final v = out.visit;
+    final info = visitInfo(v, _p);
     final color = v.paid ? Colors.green.shade100 : Colors.red.shade100;
     return Card(
       color: color,
@@ -300,7 +395,13 @@ class _HomePageState extends State<HomePage> {
               v.paid ? 'PAID' : 'UNPAID',
               style: const TextStyle(fontSize: 20),
             ),
+            if (info.isNotEmpty) Text(info),
             if (out.isNew && !v.paid) const Text('New plate added'),
+            if (_p.color)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: _colorRow(v),
+              ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Row(
@@ -314,7 +415,7 @@ class _HomePageState extends State<HomePage> {
                     const SizedBox(width: 12),
                     FilledButton(
                       onPressed: () => _pay(v),
-                      child: const Text('Mark paid'),
+                      child: Text(payLabel(_p)),
                     ),
                   ],
                 ],

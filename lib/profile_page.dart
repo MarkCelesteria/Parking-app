@@ -1,0 +1,234 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'db.dart';
+import 'mode.dart';
+import 'profile.dart';
+
+class ProfilePage extends StatefulWidget {
+  final void Function(BuildContext, Profile) onOpen;
+  const ProfilePage({super.key, required this.onOpen});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  final _profiles = List<Profile?>.filled(4, null);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    for (var i = 0; i < 4; i++) {
+      _profiles[i] = await ProfileStore.load(i + 1);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _open(Profile p) async {
+    await ModeStore.saveSlot(p.slot);
+    await AppDb.instance.use(p);
+    if (mounted) widget.onOpen(context, p);
+  }
+
+  Future<void> _edit(int slot, Profile? cur) async {
+    final p = await Navigator.push<Profile>(
+      context,
+      MaterialPageRoute(
+          builder: (_) => ProfileFormPage(slot: slot, initial: cur)),
+    );
+    if (p == null) return;
+    await ProfileStore.save(p);
+    await _load();
+  }
+
+  Future<void> _delete(Profile p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Delete "${p.name}"?'),
+        content: const Text('This also erases all of its data.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await AppDb.instance.wipe(p.slot);
+    await ProfileStore.delete(p.slot);
+    await _load();
+  }
+
+  Widget _card(int slot, Profile? p) {
+    if (p == null) {
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.add_circle_outline),
+          title: Text('Profile $slot'),
+          subtitle: const Text('Empty · tap to create'),
+          onTap: () => _edit(slot, null),
+        ),
+      );
+    }
+    final price = p.price > 0 ? ' · ₱${p.price.toStringAsFixed(0)}' : '';
+    return Card(
+      child: ListTile(
+        isThreeLine: true,
+        title: Text(p.name),
+        subtitle: Text('${p.modeLabel}$price\n${p.fieldsLabel}'),
+        onTap: () => _open(p),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+                icon: const Icon(Icons.edit), onPressed: () => _edit(slot, p)),
+            IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => _delete(p)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Host profiles')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [for (var i = 0; i < 4; i++) _card(i + 1, _profiles[i])],
+      ),
+    );
+  }
+}
+
+class ProfileFormPage extends StatefulWidget {
+  final int slot;
+  final Profile? initial;
+  const ProfileFormPage({super.key, required this.slot, this.initial});
+
+  @override
+  State<ProfileFormPage> createState() => _ProfileFormPageState();
+}
+
+class _ProfileFormPageState extends State<ProfileFormPage> {
+  late final _name =
+      TextEditingController(text: widget.initial?.name ?? 'Profile ${widget.slot}');
+  late final _n = TextEditingController(text: '${widget.initial?.n ?? 1}');
+  late final _price = TextEditingController(text: _priceText());
+  late PayMode _mode = widget.initial?.mode ?? PayMode.day;
+  late bool _scanTime = widget.initial?.scanTime ?? true;
+  late bool _paidTime = widget.initial?.paidTime ?? true;
+  late bool _color = widget.initial?.color ?? false;
+
+  String _priceText() {
+    final p = widget.initial?.price ?? 0;
+    if (p == 0) return '';
+    return p == p.truncateToDouble() ? p.toInt().toString() : p.toString();
+  }
+
+  void _save() {
+    final name = _name.text.trim();
+    final n = int.tryParse(_n.text.trim()) ?? 0;
+    if (name.isEmpty || (_mode != PayMode.day && n < 1)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enter a name and a valid number')));
+      return;
+    }
+    Navigator.pop(
+      context,
+      Profile(
+        slot: widget.slot,
+        name: name,
+        mode: _mode,
+        n: _mode == PayMode.day ? 1 : n,
+        price: double.tryParse(_price.text.trim()) ?? 0,
+        scanTime: _scanTime,
+        paidTime: _paidTime,
+        color: _color,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Profile ${widget.slot}')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: _name,
+            decoration: const InputDecoration(
+                labelText: 'Name', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 16),
+          const Text('Payment mode'),
+          const SizedBox(height: 8),
+          SegmentedButton<PayMode>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: PayMode.day, label: Text('Per day')),
+              ButtonSegment(value: PayMode.hours, label: Text('Hourly')),
+              ButtonSegment(
+                  value: PayMode.subscription, label: Text('Subscription')),
+            ],
+            selected: {_mode},
+            onSelectionChanged: (s) => setState(() => _mode = s.first),
+          ),
+          if (_mode != PayMode.day) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _n,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: InputDecoration(
+                labelText: _mode == PayMode.hours
+                    ? 'Hours covered per payment'
+                    : 'Days per subscription',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _price,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Price per payment ₱ (optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            title: const Text('Record scan time'),
+            value: _scanTime,
+            onChanged: (v) => setState(() => _scanTime = v),
+          ),
+          SwitchListTile(
+            title: const Text('Record payment time'),
+            value: _paidTime,
+            onChanged: (v) => setState(() => _paidTime = v),
+          ),
+          SwitchListTile(
+            title: const Text('Vehicle color'),
+            value: _color,
+            onChanged: (v) => setState(() => _color = v),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: _save, child: const Text('Save')),
+        ],
+      ),
+    );
+  }
+}

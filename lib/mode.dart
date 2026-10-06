@@ -11,6 +11,12 @@ class ModeStore {
   static Future<void> save(AppMode m) async =>
       (await SharedPreferences.getInstance()).setString('mode', m.name);
 
+  static Future<int?> loadSlot() async =>
+      (await SharedPreferences.getInstance()).getInt('slot');
+
+  static Future<void> saveSlot(int s) async =>
+      (await SharedPreferences.getInstance()).setInt('slot', s);
+
   static Future<void> clear() async =>
       (await SharedPreferences.getInstance()).remove('mode');
 }

@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'db.dart';
 import 'plate.dart';
+import 'profile.dart';
+import 'visit_info.dart';
 
 /// Host-only: every record, newest day first, with plate search.
 class AllDataPage extends StatefulWidget {
-  const AllDataPage({super.key});
+    final Profile profile;
+    const AllDataPage({super.key, required this.profile});
 
   @override
   State<AllDataPage> createState() => _AllDataPageState();
@@ -27,7 +30,7 @@ class _AllDataPageState extends State<AllDataPage> {
   }
 
   Future<void> _pay(Visit v) async {
-    await AppDb.instance.markPaid(v.id);
+    await AppDb.instance.pay(v);
     await _load();
   }
 
@@ -59,7 +62,7 @@ class _AllDataPageState extends State<AllDataPage> {
                 final v = _rows[i];
                 return ListTile(
                   title: Text(v.plate),
-                  subtitle: Text(v.day),
+                  subtitle: Text('${v.day}  ${visitInfo(v, widget.profile)}'),
                   trailing: v.paid
                       ? const Chip(label: Text('PAID'))
                       : TextButton(

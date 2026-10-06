@@ -1,0 +1,85 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+enum PayMode { day, hours, subscription }
+
+class Profile {
+  final int slot; // 1..4 (0 = Join device default)
+  final String name;
+  final PayMode mode;
+  final int n; // hours (hours mode) or days (subscription)
+  final double price; // per payment, 0 = don't track amounts
+  final bool scanTime, paidTime, color;
+
+  const Profile({
+    required this.slot,
+    required this.name,
+    this.mode = PayMode.day,
+    this.n = 1,
+    this.price = 0,
+    this.scanTime = true,
+    this.paidTime = true,
+    this.color = false,
+  });
+
+  factory Profile.join() => const Profile(
+      slot: 0, name: 'Join', scanTime: false, paidTime: false);
+
+  String get dbName => 'parking_$slot.db';
+
+  String get modeLabel => switch (mode) {
+        PayMode.day => 'Per day',
+        PayMode.hours => 'Per $n hour${n == 1 ? '' : 's'}',
+        PayMode.subscription => 'Subscription $n day${n == 1 ? '' : 's'}',
+      };
+
+  String get fieldsLabel {
+    final f = [
+      if (scanTime) 'scan time',
+      if (paidTime) 'paid time',
+      if (color) 'color',
+    ];
+    return f.isEmpty ? 'plate only' : f.join(', ');
+  }
+
+  Map<String, dynamic> toJson() => {
+        'slot': slot,
+        'name': name,
+        'mode': mode.name,
+        'n': n,
+        'price': price,
+        'scanTime': scanTime,
+        'paidTime': paidTime,
+        'color': color,
+      };
+
+  factory Profile.fromJson(Map<String, dynamic> j) => Profile(
+        slot: j['slot'] as int,
+        name: j['name'] as String,
+        mode: PayMode.values.firstWhere((m) => m.name == j['mode'],
+            orElse: () => PayMode.day),
+        n: j['n'] as int,
+        price: (j['price'] as num).toDouble(),
+        scanTime: j['scanTime'] as bool,
+        paidTime: j['paidTime'] as bool,
+        color: j['color'] as bool,
+      );
+}
+
+class ProfileStore {
+  static String _k(int slot) => 'profile_$slot';
+
+  static Future<Profile?> load(int slot) async {
+    final s = (await SharedPreferences.getInstance()).getString(_k(slot));
+    if (s == null) return null;
+    return Profile.fromJson(jsonDecode(s) as Map<String, dynamic>);
+  }
+
+  static Future<void> save(Profile p) async =>
+      (await SharedPreferences.getInstance())
+          .setString(_k(p.slot), jsonEncode(p.toJson()));
+
+  static Future<void> delete(int slot) async =>
+      (await SharedPreferences.getInstance()).remove(_k(slot));
+}
