@@ -365,6 +365,23 @@ class AppDb {
     return rows.map(Visit.fromMap).toList();
   }
 
+  Future<List<String>> daysWithData() async {
+    final d = await _database;
+    final r = await d.rawQuery('SELECT DISTINCT day FROM visits');
+    return r.map((e) => e['day'] as String).toList();
+  }
+
+  Future<List<Visit>> visitsOn(String day, {String q = ''}) async {
+    final d = await _database;
+    final rows = await d.query(
+      'visits',
+      where: q.isEmpty ? 'day = ?' : 'day = ? AND plate LIKE ?',
+      whereArgs: q.isEmpty ? [day] : [day, '%$q%'],
+      orderBy: 'id DESC',
+    );
+    return rows.map(Visit.fromMap).toList();
+  }
+
   Future<List<Visit>> todayList() async {
     final d = await _database;
     final rows = await d.query(
