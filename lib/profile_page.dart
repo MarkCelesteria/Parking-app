@@ -126,6 +126,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
       TextEditingController(text: widget.initial?.name ?? 'Profile ${widget.slot}');
   late final _n = TextEditingController(text: '${widget.initial?.n ?? 1}');
   late final _price = TextEditingController(text: _priceText());
+  late final _tp = {
+    for (final k in kVehicleTypes.keys)
+      k: TextEditingController(text: () {
+        final v = widget.initial?.typePrices[k];
+        if (v == null) return '';
+        return v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
+      }()),
+  };
   late PayMode _mode = widget.initial?.mode ?? PayMode.day;
   late bool _scanTime = widget.initial?.scanTime ?? true;
   late bool _paidTime = widget.initial?.paidTime ?? true;
@@ -153,6 +161,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         mode: _mode,
         n: _mode == PayMode.day ? 1 : n,
         price: double.tryParse(_price.text.trim()) ?? 0,
+        typePrices: {
+          for (final e in _tp.entries)
+            if (double.tryParse(e.value.text.trim()) != null)
+              e.key: double.parse(e.value.text.trim()),
+        },
         scanTime: _scanTime,
         paidTime: _paidTime,
         color: _color,
@@ -205,7 +218,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             controller: _price,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
-              labelText: 'Price per payment ₱ (optional)',
+              labelText: 'Default price per payment ₱ (optional)',
               border: OutlineInputBorder(),
             ),
           ),
@@ -225,6 +238,24 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             value: _color,
             onChanged: (v) => setState(() => _color = v),
           ),
+          const SizedBox(height: 16),
+          const Text('Price per vehicle type (empty = default price)'),
+          const SizedBox(height: 8),
+          for (final e in kVehicleTypes.entries)
+            if (e.key != 'car')
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: TextField(
+                  controller: _tp[e.key],
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: '${e.value} ₱',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ),
+          const Text('Car uses the default price.'),
           const SizedBox(height: 16),
           FilledButton(onPressed: _save, child: const Text('Save')),
         ],

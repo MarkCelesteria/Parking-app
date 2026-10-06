@@ -13,6 +13,7 @@ class Visit {
   final int paidUntil; // paid while this is in the future
   final double amount;
   final String? color;
+  final String vtype; // car, motorcycle, tricycle, truck
 
   const Visit({
     required this.id,
@@ -23,11 +24,18 @@ class Visit {
     this.paidUntil = 0,
     this.amount = 0,
     this.color,
+    this.vtype = 'car',
   });
 
   bool get paid => paidUntil > DateTime.now().millisecondsSinceEpoch;
 
-  Visit copyWith({int? paidAt, int? paidUntil, double? amount, String? color}) =>
+  Visit copyWith({
+    int? paidAt,
+    int? paidUntil,
+    double? amount,
+    String? color,
+    String? vtype,
+  }) =>
       Visit(
         id: id,
         plate: plate,
@@ -37,6 +45,7 @@ class Visit {
         paidUntil: paidUntil ?? this.paidUntil,
         amount: amount ?? this.amount,
         color: color ?? this.color,
+        vtype: vtype ?? this.vtype,
       );
 
   factory Visit.fromMap(Map<String, Object?> m) => Visit(
@@ -48,6 +57,7 @@ class Visit {
         paidUntil: m['paid_until'] as int,
         amount: (m['amount'] as num).toDouble(),
         color: m['color'] as String?,
+        vtype: (m['vtype'] as String?) ?? 'car',
       );
 }
 
@@ -90,7 +100,12 @@ class AppDb {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 1,
+      version: 2,
+      onUpgrade: (d, oldV, newV) async {
+        if (oldV < 2) {
+          await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
+        }
+      },
       onCreate: (d, v) async {
         await d.execute('''
           CREATE TABLE visits (
@@ -102,6 +117,7 @@ class AppDb {
             paid_until  INTEGER NOT NULL DEFAULT 0,
             amount      REAL NOT NULL DEFAULT 0,
             color       TEXT,
+            vtype       TEXT,
             updated_at  INTEGER NOT NULL,
             synced      INTEGER NOT NULL DEFAULT 0,
             UNIQUE(plate, day)
@@ -131,7 +147,8 @@ class AppDb {
 
   String _qs(int n) => List.filled(n, '?').join(',');
 
-  /// Plate exists today -> return it; otherwise add it (covered if subscribed).
+  /// Plate exists today -> return it; otherwise add it. A new visit copies the
+  /// vehicle's last known color/type, and is covered if subscribed.
   Future<ScanOutcome> scan(String plate) async {
     final d = await _database;
     final day = today();
@@ -168,8 +185,19 @@ class AppDb {
       limit: 1,
     );
     final lastColor = cr.isEmpty ? null : cr.first['color'] as String?;
+    final vr = await d.query(
+      'visits',
+      columns: ['vtype'],
+      where: 'plate IN (${_qs(alts.length)}) AND vtype IS NOT NULL',
+      whereArgs: alts,
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    final vtype =
+        vr.isEmpty ? vehicleTypeOf(plate) : vr.first['vtype'] as String;
     final id = await d.insert('visits', {
       'color': lastColor,
+      'vtype': vtype,
       'plate': plate,
       'day': day,
       'scan_at': now,
@@ -178,12 +206,20 @@ class AppDb {
       'synced': 0,
     });
     return ScanOutcome(
-      Visit(id: id, plate: plate, day: day, scanAt: now, paidUntil: until, color: lastColor),
+      Visit(
+        id: id,
+        plate: plate,
+        day: day,
+        scanAt: now,
+        paidUntil: until,
+        color: lastColor,
+        vtype: vtype,
+      ),
       isNew: true,
     );
   }
 
-  /// Take a payment according to the profile's mode.
+  /// Take a payment according to the profile's mode and the vehicle's price.
   Future<Visit> pay(Visit v) async {
     final d = await _database;
     final now = _now();
@@ -210,7 +246,7 @@ class AppDb {
         );
         break;
     }
-    final amount = v.amount + pr.price;
+    final amount = v.amount + pr.priceFor(v.vtype);
     await d.update(
       'visits',
       {
@@ -224,6 +260,17 @@ class AppDb {
       whereArgs: [v.id],
     );
     return v.copyWith(paidAt: now, paidUntil: until, amount: amount);
+  }
+
+  Future<Visit> setVtype(Visit v, String t) async {
+    final d = await _database;
+    await d.update(
+      'visits',
+      {'vtype': t, 'updated_at': _now(), 'synced': 0},
+      where: 'id = ?',
+      whereArgs: [v.id],
+    );
+    return v.copyWith(vtype: t);
   }
 
   Future<Visit> setColor(Visit v, String color) async {
@@ -268,6 +315,7 @@ class AppDb {
           paidUntil: v.paidUntil,
           amount: v.amount,
           color: v.color,
+          vtype: v.vtype,
         );
       }
       final o = Visit.fromMap(rows.first);
@@ -280,6 +328,7 @@ class AppDb {
         paidUntil: o.paidUntil > v.paidUntil ? o.paidUntil : v.paidUntil,
         amount: o.amount + v.amount,
         color: o.color ?? v.color,
+        vtype: o.vtype,
       );
       await t.update(
         'visits',

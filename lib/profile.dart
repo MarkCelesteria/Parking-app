@@ -4,12 +4,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum PayMode { day, hours, subscription }
 
+const kVehicleTypes = <String, String>{
+  'car': 'Car',
+  'motorcycle': 'Motorcycle',
+  'tricycle': 'Tricycle',
+  'truck': 'Truck',
+};
+
 class Profile {
   final int slot; // 1..4 (0 = Join device default)
   final String name;
   final PayMode mode;
   final int n; // hours (hours mode) or days (subscription)
-  final double price; // per payment, 0 = don't track amounts
+  final double price; // default price per payment, 0 = not tracked
+  final Map<String, double> typePrices; // per vehicle type, overrides default
   final bool scanTime, paidTime, color;
 
   const Profile({
@@ -18,6 +26,7 @@ class Profile {
     this.mode = PayMode.day,
     this.n = 1,
     this.price = 0,
+    this.typePrices = const {},
     this.scanTime = true,
     this.paidTime = true,
     this.color = false,
@@ -27,6 +36,10 @@ class Profile {
       slot: 0, name: 'Join', scanTime: false, paidTime: false);
 
   String get dbName => 'parking_$slot.db';
+
+  double priceFor(String vtype) => typePrices[vtype] ?? price;
+
+  bool get hasPrice => price > 0 || typePrices.values.any((p) => p > 0);
 
   String get modeLabel => switch (mode) {
         PayMode.day => 'Per day',
@@ -49,6 +62,7 @@ class Profile {
         'mode': mode.name,
         'n': n,
         'price': price,
+        'typePrices': typePrices,
         'scanTime': scanTime,
         'paidTime': paidTime,
         'color': color,
@@ -61,6 +75,10 @@ class Profile {
             orElse: () => PayMode.day),
         n: j['n'] as int,
         price: (j['price'] as num).toDouble(),
+        typePrices: {
+          for (final e in ((j['typePrices'] as Map?) ?? {}).entries)
+            e.key as String: (e.value as num).toDouble(),
+        },
         scanTime: j['scanTime'] as bool,
         paidTime: j['paidTime'] as bool,
         color: j['color'] as bool,

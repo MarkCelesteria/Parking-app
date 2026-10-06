@@ -29,6 +29,7 @@ String ymd(int ms) {
 /// One-line details of a visit, based on what the profile records.
 String visitInfo(Visit v, Profile p) {
   final parts = <String>[];
+  parts.add(kVehicleTypes[v.vtype] ?? 'Car');
   if (p.scanTime) parts.add('in ${hm(v.scanAt)}');
   if (p.paidTime && v.paidAt != null) parts.add('paid ${hm(v.paidAt!)}');
   if (v.paid && p.mode == PayMode.hours) parts.add('until ${hm(v.paidUntil)}');
@@ -38,12 +39,13 @@ String visitInfo(Visit v, Profile p) {
   if (!v.paid && v.paidAt != null && p.mode != PayMode.day) {
     parts.add('expired');
   }
-  if (p.price > 0 && v.amount > 0) parts.add('₱${v.amount.toStringAsFixed(0)}');
+  if (p.hasPrice && v.amount > 0) parts.add('₱${v.amount.toStringAsFixed(0)}');
   return parts.join(' · ');
 }
 
-String payLabel(Profile p) {
-  final price = p.price > 0 ? ' · ₱${p.price.toStringAsFixed(0)}' : '';
+String payLabel(Profile p, String vtype) {
+  final pv = p.priceFor(vtype);
+  final price = pv > 0 ? ' · ₱${pv.toStringAsFixed(0)}' : '';
   return switch (p.mode) {
     PayMode.day => 'Mark paid$price',
     PayMode.hours => 'Pay ${p.n}h$price',
@@ -64,3 +66,52 @@ Widget _dot(String? key, double size) => Container(
         border: Border.all(color: Colors.black26),
       ),
     );
+
+const kVehicleIcons = <String, IconData>{
+  'car': Icons.directions_car,
+  'motorcycle': Icons.two_wheeler,
+  'tricycle': Icons.electric_rickshaw,
+  'truck': Icons.local_shipping,
+};
+
+/// Dot on top, icon below. Whole thing is tappable, no visible button.
+class VehicleIcon extends StatelessWidget {
+  final String type;
+  final bool selected;
+  final void Function(bool) onSelected;
+  const VehicleIcon({
+    super.key,
+    required this.type,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme.primary;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onSelected(true),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? c : Colors.transparent,
+                border: Border.all(color: selected ? c : Colors.black38),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Icon(kVehicleIcons[type] ?? Icons.directions_car,
+                size: 28, color: selected ? c : Colors.black45),
+          ],
+        ),
+      ),
+    );
+  }
+}

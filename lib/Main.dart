@@ -185,6 +185,19 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
+  Future<void> _setVtype(Visit v, String t) async {
+    final nv = await AppDb.instance.setVtype(v, t);
+    _hold();
+    if (!mounted) return;
+    setState(() {
+      if (_last?.visit.id == v.id) {
+        _last = ScanOutcome(nv, isNew: _last!.isNew);
+      }
+      if (_editing?.id == v.id) _editing = nv;
+    });
+    await _refresh();
+  }
+
   Future<void> _delete(Visit v) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -333,7 +346,7 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             const SizedBox(height: 16),
-            if (_last != null) _resultCard(_last!),
+            if (_last != null) SizedBox(width: double.infinity, child: _resultCard(_last!)),
             const SizedBox(height: 16),
             if (isHost) ...[
               Row(
@@ -341,7 +354,7 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Text('Today: ${_today.length}'),
                   Text('Paid: $paidCount   Unpaid: $unpaidCount'),
-                  if (_p.price > 0) Text('₱${total.toStringAsFixed(0)}'),
+                  if (_p.hasPrice) Text('₱${total.toStringAsFixed(0)}'),
                 ],
               ),
               const Divider(),
@@ -378,7 +391,7 @@ class _HomePageState extends State<HomePage> {
               ? const Chip(label: Text('PAID'))
               : TextButton(
                   onPressed: () => _pay(v),
-                  child: Text(payLabel(_p)),
+                  child: Text(payLabel(_p, v.vtype)),
                 ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
@@ -456,6 +469,21 @@ class _HomePageState extends State<HomePage> {
             ),
             if (info.isNotEmpty) Text(info),
             if (out.isNew && !v.paid) const Text('New plate added'),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                children: [
+                  for (final e in kVehicleTypes.entries)
+                    VehicleIcon(
+                      type: e.key,
+                      selected: v.vtype == e.key,
+                      onSelected: (_) => _setVtype(v, e.key),
+                    ),
+                ],
+              ),
+            ),
             if (_p.color)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -476,7 +504,7 @@ class _HomePageState extends State<HomePage> {
                   if (!v.paid)
                     FilledButton(
                       onPressed: () => _pay(v),
-                      child: Text(payLabel(_p)),
+                      child: Text(payLabel(_p, v.vtype)),
                     ),
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
