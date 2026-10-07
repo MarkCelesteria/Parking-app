@@ -30,6 +30,7 @@ String ymd(int ms) {
 String visitInfo(Visit v, Profile p) {
   final parts = <String>[];
   parts.add(kVehicleTypes[v.vtype] ?? 'Car');
+  if (p.isExempt(v.plate)) parts.add('exempt');
   if (p.scanTime) parts.add('in ${hm(v.scanAt)}');
   if (p.paidTime && v.paidAt != null) parts.add('paid ${hm(v.paidAt!)}');
   if (v.paid && p.mode == PayMode.hours) parts.add('until ${hm(v.paidUntil)}');

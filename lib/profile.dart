@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'expense.dart';
+import 'plate.dart';
 
 enum PayMode { day, hours, subscription }
 
@@ -22,6 +23,9 @@ class Profile {
   final Map<String, double> typePrices; // per vehicle type, overrides default
   final bool scanTime, paidTime, color;
   final bool revenue, pctAfterFixed;
+  final List<String> exempt;
+  final Map<String, String> watch; // plate -> reason
+  final bool haptic;
   final List<Expense> expenses;
 
   const Profile({
@@ -37,6 +41,9 @@ class Profile {
     this.revenue = false,
     this.pctAfterFixed = false,
     this.expenses = const [],
+    this.exempt = const [],
+    this.watch = const {},
+    this.haptic = true,
   });
 
   factory Profile.join() => const Profile(
@@ -45,6 +52,16 @@ class Profile {
   String get dbName => 'parking_$slot.db';
 
   double priceFor(String vtype) => typePrices[vtype] ?? price;
+
+  bool isExempt(String plate) => lookalikes(plate).any(exempt.contains);
+
+  String? watchNote(String plate) {
+    for (final a in lookalikes(plate)) {
+      final n = watch[a];
+      if (n != null) return n;
+    }
+    return null;
+  }
 
   bool get hasPrice => price > 0 || typePrices.values.any((p) => p > 0);
 
@@ -75,6 +92,9 @@ class Profile {
         'color': color,
         'revenue': revenue,
         'pctAfterFixed': pctAfterFixed,
+        'exempt': exempt,
+        'watch': watch,
+        'haptic': haptic,
         'expenses': expenses.map((e) => e.toJson()).toList(),
       };
 
@@ -94,6 +114,14 @@ class Profile {
         color: j['color'] as bool,
         revenue: (j['revenue'] as bool?) ?? false,
         pctAfterFixed: (j['pctAfterFixed'] as bool?) ?? false,
+        exempt: [
+          for (final e in ((j['exempt'] as List?) ?? [])) e as String
+        ],
+        watch: {
+          for (final e in ((j['watch'] as Map?) ?? {}).entries)
+            e.key as String: e.value as String
+        },
+        haptic: (j['haptic'] as bool?) ?? true,
         expenses: [
           for (final e in ((j['expenses'] as List?) ?? []))
             Expense.fromJson(e as Map<String, dynamic>),

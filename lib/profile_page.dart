@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'db.dart';
 import 'mode.dart';
 import 'expense.dart';
+import 'plate.dart';
 import 'expenses_page.dart';
 import 'profile.dart';
 
@@ -143,11 +144,59 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late bool _rev = widget.initial?.revenue ?? false;
   late bool _after = widget.initial?.pctAfterFixed ?? false;
   late List<Expense> _exp = [...?widget.initial?.expenses];
+  late List<String> _ex = [...?widget.initial?.exempt];
+  late Map<String, String> _wt = {...?widget.initial?.watch};
+  late bool _hap = widget.initial?.haptic ?? true;
 
   String _priceText() {
     final p = widget.initial?.price ?? 0;
     if (p == 0) return '';
     return p == p.truncateToDouble() ? p.toInt().toString() : p.toString();
+  }
+
+  Future<void> _addPlate({required bool watch}) async {
+    final pc = TextEditingController();
+    final nc = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(watch ? 'Add watch plate' : 'Add exempt plate'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: pc,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Plate'),
+            ),
+            if (watch)
+              TextField(
+                controller: nc,
+                decoration:
+                    const InputDecoration(labelText: 'Reason (optional)'),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Add')),
+        ],
+      ),
+    );
+    final plate = normalizePlate(pc.text);
+    if (ok != true || plate.isEmpty) return;
+    setState(() {
+      if (watch) {
+        _wt[plate] = nc.text.trim();
+      } else if (!_ex.contains(plate)) {
+        _ex.add(plate);
+      }
+    });
   }
 
   Future<void> _editExpense(int? i) async {
@@ -192,6 +241,9 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         revenue: _rev,
         pctAfterFixed: _after,
         expenses: _exp,
+        exempt: _ex,
+        watch: _wt,
+        haptic: _hap,
       ),
     );
   }
@@ -284,6 +336,46 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             title: const Text('Advanced'),
             initiallyExpanded: _rev,
             children: [
+              SwitchListTile(
+                title: const Text('Vibrate on scan'),
+                subtitle: const Text('1 buzz paid · 2 unpaid · 3 watch plate'),
+                value: _hap,
+                onChanged: (v) => setState(() => _hap = v),
+              ),
+              ListTile(
+                title: const Text('Exempt plates (never charged)'),
+                trailing: IconButton(
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _addPlate(watch: false),
+                ),
+              ),
+              for (final p in _ex)
+                ListTile(
+                  dense: true,
+                  title: Text(p),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => setState(() => _ex.remove(p)),
+                  ),
+                ),
+              ListTile(
+                title: const Text('Watch plates (red warning)'),
+                trailing: IconButton(
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _addPlate(watch: true),
+                ),
+              ),
+              for (final e in _wt.entries)
+                ListTile(
+                  dense: true,
+                  title: Text(e.key),
+                  subtitle: e.value.isEmpty ? null : Text(e.value),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => setState(() => _wt.remove(e.key)),
+                  ),
+                ),
+              const Divider(),
               SwitchListTile(
                 title: const Text('Enable total revenue'),
                 subtitle: const Text('Track expenses like rent'),

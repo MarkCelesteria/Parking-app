@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
+import 'package:vibration/vibration.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'all_data_page.dart';
@@ -151,13 +152,29 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
+  Future<void> _buzz(int n) async {
+    for (var i = 0; i < n; i++) {
+      Vibration.vibrate(duration: 100);
+      if (i < n - 1) await Future.delayed(const Duration(milliseconds: 300));
+    }
+  }
+
+  void _feedback(Visit v) {
+    if (!_p.haptic) return;
+    if (_p.watchNote(v.plate) != null) {
+      _buzz(3);
+    } else {
+      _buzz(v.paid ? 1 : 2);
+    }
+  }
+
   /// Called by the camera for every confirmed plate.
   Future<void> _onPlate(String plate) async {
-    HapticFeedback.mediumImpact();
     _hold();
     _focus.unfocus();
     final out = await AppDb.instance.scan(plate);
     if (mounted) setState(() => _last = out);
+    _feedback(out.visit);
     await _refresh();
   }
 
@@ -458,7 +475,7 @@ class _HomePageState extends State<HomePage> {
   Widget _resultCard(ScanOutcome out) {
     final v = out.visit;
     final info = visitInfo(v, _p);
-    final color = v.paid ? Colors.green.shade100 : Colors.red.shade100;
+    final color = _p.isExempt(v.plate) ? Colors.blue.shade100 : v.paid ? Colors.green.shade100 : Colors.red.shade100;
     return Card(
       color: color,
       child: Padding(
@@ -470,12 +487,29 @@ class _HomePageState extends State<HomePage> {
               style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
             ),
             Text(
-              v.paid ? 'PAID' : 'UNPAID',
+              _p.isExempt(v.plate) ? 'EXEMPT' : v.paid ? 'PAID' : 'UNPAID',
               style: const TextStyle(fontSize: 20),
             ),
             if (info.isNotEmpty) Text(info),
+            if (_p.watchNote(v.plate) != null)
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade700,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  _p.watchNote(v.plate)!.isEmpty
+                      ? '⚠ WATCH PLATE'
+                      : '⚠ WATCH: ${_p.watchNote(v.plate)}',
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold),
+                ),
+              ),
             if (out.isNew && !v.paid) const Text('New plate added'),
-            UnpaidBadge(visit: v, profile: _p),
+            if (!_p.isExempt(v.plate)) UnpaidBadge(visit: v, profile: _p),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Wrap(

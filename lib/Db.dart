@@ -164,6 +164,10 @@ class AppDb {
     }
     final now = _now();
     var until = 0;
+    if (_profile.isExempt(plate)) {
+      final n = DateTime.now();
+      until = DateTime(n.year, n.month, n.day + 1).millisecondsSinceEpoch;
+    }
     if (_profile.mode == PayMode.subscription) {
       final s = await d.query(
         'subs',
