@@ -147,6 +147,10 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late List<String> _ex = [...?widget.initial?.exempt];
   late Map<String, String> _wt = {...?widget.initial?.watch};
   late bool _hap = widget.initial?.haptic ?? true;
+  int get _keepM => widget.initial?.keepMonths ?? 1;
+  late final _keep = TextEditingController(
+      text: '${_keepM % 12 == 0 ? _keepM ~/ 12 : _keepM}');
+  late String _keepUnit = _keepM % 12 == 0 ? 'years' : 'months';
 
   String _priceText() {
     final p = widget.initial?.price ?? 0;
@@ -244,6 +248,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         exempt: _ex,
         watch: _wt,
         haptic: _hap,
+        keepMonths: (int.tryParse(_keep.text.trim()) ?? 1).clamp(1, 999).toInt() *
+            (_keepUnit == 'years' ? 12 : 1),
       ),
     );
   }
@@ -375,6 +381,32 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     onPressed: () => setState(() => _wt.remove(e.key)),
                   ),
                 ),
+              ListTile(
+                title: const Text('Keep data for'),
+                subtitle: const Text('Older data is deleted once a month'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 48,
+                      child: TextField(
+                        controller: _keep,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    DropdownButton<String>(
+                      value: _keepUnit,
+                      items: const [
+                        DropdownMenuItem(value: 'months', child: Text('months')),
+                        DropdownMenuItem(value: 'years', child: Text('years')),
+                      ],
+                      onChanged: (v) => setState(() => _keepUnit = v ?? 'months'),
+                    ),
+                  ],
+                ),
+              ),
               const Divider(),
               SwitchListTile(
                 title: const Text('Enable total revenue'),

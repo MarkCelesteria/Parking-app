@@ -147,6 +147,7 @@ class _HomePageState extends State<HomePage> {
     }
     _focus.unfocus();
     final out = await AppDb.instance.scan(plate);
+    _feedback(out.visit);
     _ctrl.clear();
     if (mounted) setState(() => _last = out);
     await _refresh();
@@ -162,9 +163,9 @@ class _HomePageState extends State<HomePage> {
   void _feedback(Visit v) {
     if (!_p.haptic) return;
     if (_p.watchNote(v.plate) != null) {
-      _buzz(3);
+      Vibration.vibrate(duration: 800);
     } else {
-      _buzz(v.paid ? 1 : 2);
+      _buzz(v.paid || _p.isExempt(v.plate) ? 1 : 2);
     }
   }
 
@@ -180,6 +181,17 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _pay(Visit v) async {
     final nv = await AppDb.instance.pay(v);
+    _hold();
+    if (!mounted) return;
+    setState(() {
+      if (_last?.visit.id == v.id) _last = ScanOutcome(nv, isNew: false);
+      if (_editing?.id == v.id) _editing = nv;
+    });
+    await _refresh();
+  }
+
+  Future<void> _payDebts(Visit v) async {
+    final nv = await AppDb.instance.payDebts(v);
     _hold();
     if (!mounted) return;
     setState(() {
@@ -510,6 +522,13 @@ class _HomePageState extends State<HomePage> {
               ),
             if (out.isNew && !v.paid) const Text('New plate added'),
             if (!_p.isExempt(v.plate)) UnpaidBadge(visit: v, profile: _p),
+            if (!_p.isExempt(v.plate) && v.owed > 0)
+              TextButton(
+                onPressed: () => _payDebts(v),
+                child: Text(_p.priceFor(v.vtype) > 0
+                    ? 'Pay earlier unpaid · ₱${(v.owed * _p.priceFor(v.vtype)).toStringAsFixed(0)}'
+                    : 'Mark earlier unpaid as paid'),
+              ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Wrap(

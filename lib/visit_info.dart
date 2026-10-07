@@ -124,28 +124,23 @@ class UnpaidBadge extends StatelessWidget {
   const UnpaidBadge({super.key, required this.visit, required this.profile});
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Visit>>(
-        future: AppDb.instance.unpaidBefore(visit),
-        builder: (_, s) {
-          final l = s.data;
-          if (l == null || l.isEmpty) return const SizedBox.shrink();
-          final total =
-              l.fold<double>(0, (a, v) => a + profile.priceFor(v.vtype));
-          final n = l.length;
-          final unit = profile.mode == PayMode.day
-              ? (n == 1 ? 'day' : 'days')
-              : (n == 1 ? 'visit' : 'visits');
-          final money = total > 0 ? ' · ₱${total.toStringAsFixed(0)}' : '';
-          return Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              'Unpaid +$n $unit$money',
-              style: TextStyle(
-                  color: Colors.red.shade900,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13),
-            ),
-          );
-        },
-      );
+  Widget build(BuildContext context) {
+    final n = visit.owed;
+    if (n <= 0) return const SizedBox.shrink();
+    final total = n * profile.priceFor(visit.vtype);
+    final unit = profile.mode == PayMode.day
+        ? (n == 1 ? 'day' : 'days')
+        : (n == 1 ? 'visit' : 'visits');
+    final money = total > 0 ? ' · ₱${total.toStringAsFixed(0)}' : '';
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        'Unpaid +$n $unit$money',
+        style: TextStyle(
+            color: Colors.red.shade900,
+            fontWeight: FontWeight.bold,
+            fontSize: 13),
+      ),
+    );
+  }
 }

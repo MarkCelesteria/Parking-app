@@ -27,6 +27,7 @@ class Profile {
   final Map<String, String> watch; // plate -> reason
   final bool haptic;
   final List<Expense> expenses;
+  final int keepMonths; // months of data kept
 
   const Profile({
     required this.slot,
@@ -44,6 +45,7 @@ class Profile {
     this.exempt = const [],
     this.watch = const {},
     this.haptic = true,
+    this.keepMonths = 1,
   });
 
   factory Profile.join() => const Profile(
@@ -95,6 +97,7 @@ class Profile {
         'exempt': exempt,
         'watch': watch,
         'haptic': haptic,
+        'keepMonths': keepMonths,
         'expenses': expenses.map((e) => e.toJson()).toList(),
       };
 
@@ -122,6 +125,7 @@ class Profile {
             e.key as String: e.value as String
         },
         haptic: (j['haptic'] as bool?) ?? true,
+        keepMonths: (j['keepMonths'] as int?) ?? 1,
         expenses: [
           for (final e in ((j['expenses'] as List?) ?? []))
             Expense.fromJson(e as Map<String, dynamic>),
