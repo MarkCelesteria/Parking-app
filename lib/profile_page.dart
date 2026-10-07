@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import 'db.dart';
 import 'mode.dart';
+import 'expense.dart';
+import 'expenses_page.dart';
 import 'profile.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -138,11 +140,29 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late bool _scanTime = widget.initial?.scanTime ?? true;
   late bool _paidTime = widget.initial?.paidTime ?? true;
   late bool _color = widget.initial?.color ?? false;
+  late bool _rev = widget.initial?.revenue ?? false;
+  late bool _after = widget.initial?.pctAfterFixed ?? false;
+  late List<Expense> _exp = [...?widget.initial?.expenses];
 
   String _priceText() {
     final p = widget.initial?.price ?? 0;
     if (p == 0) return '';
     return p == p.truncateToDouble() ? p.toInt().toString() : p.toString();
+  }
+
+  Future<void> _editExpense(int? i) async {
+    final r = await showDialog<Expense>(
+      context: context,
+      builder: (_) => ExpenseDialog(initial: i == null ? null : _exp[i]),
+    );
+    if (r == null) return;
+    setState(() {
+      if (i == null) {
+        _exp.add(r);
+      } else {
+        _exp[i] = r;
+      }
+    });
   }
 
   void _save() {
@@ -169,6 +189,9 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         scanTime: _scanTime,
         paidTime: _paidTime,
         color: _color,
+        revenue: _rev,
+        pctAfterFixed: _after,
+        expenses: _exp,
       ),
     );
   }
@@ -256,6 +279,44 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 ),
               ),
           const Text('Car uses the default price.'),
+          const SizedBox(height: 16),
+          ExpansionTile(
+            title: const Text('Advanced'),
+            initiallyExpanded: _rev,
+            children: [
+              SwitchListTile(
+                title: const Text('Enable total revenue'),
+                subtitle: const Text('Track expenses like rent'),
+                value: _rev,
+                onChanged: (v) => setState(() => _rev = v),
+              ),
+              if (_rev) ...[
+                ListTile(
+                  title: const Text('Expenses'),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.add),
+                    onPressed: () => _editExpense(null),
+                  ),
+                ),
+                for (var i = 0; i < _exp.length; i++)
+                  ListTile(
+                    title: Text(_exp[i].name),
+                    subtitle: Text(expenseLabel(_exp[i])),
+                    onTap: () => _editExpense(i),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () => setState(() => _exp.removeAt(i)),
+                    ),
+                  ),
+                SwitchListTile(
+                  title: const Text('Percentage after fixed costs'),
+                  subtitle: const Text('Off = percentage of gross revenue'),
+                  value: _after,
+                  onChanged: (v) => setState(() => _after = v),
+                ),
+              ],
+            ],
+          ),
           const SizedBox(height: 16),
           FilledButton(onPressed: _save, child: const Text('Save')),
         ],

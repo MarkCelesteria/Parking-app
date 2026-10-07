@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'db.dart';
 import 'profile.dart';
+import 'expense.dart';
 import 'visit_info.dart';
 
 class StatsPage extends StatefulWidget {
@@ -130,6 +131,9 @@ class _StatsPageState extends State<StatsPage> {
       }
     }
     double ms(Map<String, Object?> r) => (r['s'] as num).toDouble();
+    final cost = (_p.revenue && _month != null)
+        ? monthCosts(_p.expenses, _p.pctAfterFixed, _month!, earned)
+        : null;
     final mMax = _months.fold<double>(0, (a, r) => ms(r) > a ? ms(r) : a);
 
     return Scaffold(
@@ -172,6 +176,22 @@ class _StatsPageState extends State<StatsPage> {
                       _big('Unpaid', '${un.length} · ${_money(unMoney)}',
                           color: Colors.red.shade700),
                       Text('${_v.length} vehicles over $days days with data'),
+                      if (cost != null) ...[
+                        const Divider(),
+                        _big('Expenses', _money(cost.total),
+                            color: Colors.orange.shade800),
+                        _big('Net', _money(earned - cost.total),
+                            color: earned - cost.total >= 0
+                                ? Colors.green.shade700
+                                : Colors.red.shade700),
+                        Text(
+                            'Net per active day: ${_money(days == 0 ? 0 : (earned - cost.total) / days)}'),
+                        Text(
+                            'Fixed costs: ${_money(cost.fixedPerDay)} per day'),
+                        Text(cost.breakEven > earned
+                            ? 'Break-even: ${_money(cost.breakEven - earned)} to go'
+                            : 'Past break-even by ${_money(earned - cost.breakEven)}'),
+                      ],
                       if (!_p.hasPrice)
                         const Text(
                             'Set prices in the profile to track money.'),

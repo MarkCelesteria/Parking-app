@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'expense.dart';
+
 enum PayMode { day, hours, subscription }
 
 const kVehicleTypes = <String, String>{
@@ -19,6 +21,8 @@ class Profile {
   final double price; // default price per payment, 0 = not tracked
   final Map<String, double> typePrices; // per vehicle type, overrides default
   final bool scanTime, paidTime, color;
+  final bool revenue, pctAfterFixed;
+  final List<Expense> expenses;
 
   const Profile({
     required this.slot,
@@ -30,6 +34,9 @@ class Profile {
     this.scanTime = true,
     this.paidTime = true,
     this.color = false,
+    this.revenue = false,
+    this.pctAfterFixed = false,
+    this.expenses = const [],
   });
 
   factory Profile.join() => const Profile(
@@ -66,6 +73,9 @@ class Profile {
         'scanTime': scanTime,
         'paidTime': paidTime,
         'color': color,
+        'revenue': revenue,
+        'pctAfterFixed': pctAfterFixed,
+        'expenses': expenses.map((e) => e.toJson()).toList(),
       };
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
@@ -82,6 +92,12 @@ class Profile {
         scanTime: j['scanTime'] as bool,
         paidTime: j['paidTime'] as bool,
         color: j['color'] as bool,
+        revenue: (j['revenue'] as bool?) ?? false,
+        pctAfterFixed: (j['pctAfterFixed'] as bool?) ?? false,
+        expenses: [
+          for (final e in ((j['expenses'] as List?) ?? []))
+            Expense.fromJson(e as Map<String, dynamic>),
+        ],
       );
 }
 
