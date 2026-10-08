@@ -52,6 +52,7 @@ class Profile {
       slot: 0, name: 'Join', scanTime: false, paidTime: false);
 
   String get dbName => 'parking_$slot.db';
+  bool get isJoin => slot == 0;
 
   double priceFor(String vtype) => typePrices[vtype] ?? price;
 

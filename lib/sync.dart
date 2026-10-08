@@ -1,0 +1,535 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:nearby_connections/nearby_connections.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'db.dart';
+import 'profile.dart';
+
+const _serviceId = 'com.example.parking_app.sync';
+const _strategy = Strategy.P2P_STAR; // 1 Host <-> many Joins
+const _batch = 60; // records per message (each message must stay under 32 KB)
+
+/// A Host seen during discovery.
+class HostInfo {
+  final String endpointId; // changes on every discovery
+  final String name; // profile name
+  final String key; // deviceId|slot, stays the same
+  const HostInfo(this.endpointId, this.name, this.key);
+}
+
+HostInfo? _parseHost(String endpointId, String nick) {
+  final p = nick.split('|');
+  if (p.length < 3) return null;
+  return HostInfo(endpointId, p.sublist(0, p.length - 2).join('|'),
+      '${p[p.length - 2]}|${p.last}');
+}
+
+class _Session {
+  final bool host;
+  _Session(this.host);
+  final rows = <dynamic>[];
+  int got = 0; // rows messages received
+  int? expect; // rows messages the peer says it sent
+  List<dynamic> dels = [];
+  Map<String, dynamic>? cfg;
+  int hostNow = 0;
+  int exportAt = 0;
+  List<String> sentDels = [];
+  String peerName = '';
+  String hostKey = '';
+  Completer<bool>? done;
+  bool finished = false;
+}
+
+class SyncService {
+  SyncService._();
+  static final SyncService instance = SyncService._();
+
+  final status = ValueNotifier<String>('');
+  final hostOn = ValueNotifier<bool>(false);
+  final changes = ValueNotifier<int>(0); // bumps when a peer's data arrived
+  final log = ValueNotifier<List<String>>([]);
+
+  /// Set by the Host screen: asks the user to allow a new Join device.
+  Future<bool> Function(String joinName)? askAccept;
+
+  final _sessions = <String, _Session>{};
+
+  void _log(String s) {
+    status.value = s;
+    log.value = [s, ...log.value].take(20).toList();
+  }
+
+  Future<bool> _perms() async {
+    final r = await [
+      Permission.location,
+      Permission.bluetoothAdvertise,
+      Permission.bluetoothConnect,
+      Permission.bluetoothScan,
+      Permission.nearbyWifiDevices,
+    ].request();
+    if (r[Permission.location] != PermissionStatus.granted) {
+      _log('Allow the Location permission');
+      return false;
+    }
+    if (!await Permission.location.serviceStatus.isEnabled) {
+      _log('Turn on Location (GPS) and try again');
+      return false;
+    }
+    return true;
+  }
+
+  Future<String> devId() async {
+    final sp = await SharedPreferences.getInstance();
+    var id = sp.getString('dev_id');
+    if (id == null) {
+      final r = Random.secure();
+      id = '${r.nextInt(1 << 30).toRadixString(36)}'
+          '${r.nextInt(1 << 30).toRadixString(36)}';
+      await sp.setString('dev_id', id);
+    }
+    return id;
+  }
+
+  Future<void> _send(String id, Map<String, Object?> m) => Nearby()
+      .sendBytesPayload(id, Uint8List.fromList(utf8.encode(jsonEncode(m))));
+
+  List<List<Object?>> _chunks(List<Map<String, Object?>> recs) => [
+        for (var i = 0; i < recs.length; i += _batch)
+          recs.sublist(i, min(i + _batch, recs.length)),
+      ];
+
+  // ------------------------------------------------------------- Host
+
+  Future<bool> startHost(Profile p) async {
+    if (hostOn.value) return true;
+    if (!await _perms()) return false;
+    final nick = '${p.name.replaceAll('|', ' ')}|${await devId()}|${p.slot}';
+    try {
+      try {
+        await Nearby().stopAdvertising();
+      } catch (_) {}
+      final ok = await Nearby().startAdvertising(
+        nick,
+        _strategy,
+        onConnectionInitiated: _hostInitiated,
+        onConnectionResult: (id, st) {
+          if (st != Status.CONNECTED) _sessions.remove(id);
+        },
+        onDisconnected: (id) => _sessions.remove(id),
+        serviceId: _serviceId,
+      );
+      hostOn.value = ok;
+      _log(ok
+          ? 'Syncing: visible to nearby Join devices'
+          : 'Could not start syncing');
+      return ok;
+    } catch (e) {
+      _log('Sync error: $e');
+      return false;
+    }
+  }
+
+  Future<void> stopHost() async {
+    await Future<void>.delayed(Duration.zero); // safe to call from dispose()
+    if (!hostOn.value) return;
+    hostOn.value = false;
+    _sessions.clear();
+    try {
+      await Nearby().stopAdvertising();
+      await Nearby().stopAllEndpoints();
+    } catch (_) {}
+    _log('Syncing stopped');
+  }
+
+  Future<void> _hostInitiated(String id, ConnectionInfo info) async {
+    final parts = info.endpointName.split('|');
+    final joinId = parts.last;
+    final joinName = parts.first;
+    final sp = await SharedPreferences.getInstance();
+    final known = [...?sp.getStringList('approved_joins')];
+    var ok = known.contains(joinId);
+    if (!ok) {
+      ok = await (askAccept?.call(joinName) ?? Future.value(false));
+      if (ok) await sp.setStringList('approved_joins', [...known, joinId]);
+    }
+    if (!ok) {
+      await Nearby().rejectConnection(id);
+      return;
+    }
+    _sessions[id] = _Session(true)..peerName = joinName;
+    await Nearby().acceptConnection(
+      id,
+      onPayLoadRecieved: (eid, p) => _onPayload(eid, p),
+      onPayloadTransferUpdate: (_, __) {},
+    );
+  }
+
+  /// Host: the Join said hello -> send settings + data.
+  Future<void> _hostSend(String id, int since) async {
+    try {
+      final db = AppDb.instance;
+      final now = DateTime.now().millisecondsSinceEpoch; // before exporting
+      final recs = await db.syncExport(forJoin: true, since: since);
+      final cfg = db.profile.toJson();
+      for (final k in ['expenses', 'revenue', 'pctAfterFixed', 'keepMonths']) {
+        cfg.remove(k); // the Join never gets money/expense settings
+      }
+      await _send(id, {'t': 'cfg', 'p': cfg});
+      final ch = _chunks(recs);
+      for (final c in ch) {
+        await _send(id, {'t': 'rows', 'r': c});
+      }
+      await _send(id, {'t': 'hostdone', 'n': ch.length, 'now': now});
+    } catch (e) {
+      _log('Sync error: $e');
+    }
+  }
+
+  /// Host: everything from the Join arrived -> merge it.
+  Future<void> _hostTry(String id, _Session s) async {
+    if (s.finished || s.expect == null || s.got < s.expect!) return;
+    s.finished = true;
+    try {
+      final db = AppDb.instance;
+      await db.syncApply(s.rows, fromHost: false);
+      await db.syncDeletes(s.dels);
+      await _send(id, {'t': 'ack'});
+      changes.value++;
+      _log('Synced with ${s.peerName}');
+    } catch (e) {
+      _log('Sync error: $e');
+    }
+  }
+
+  // ------------------------------------------------------------- Join
+
+  /// Join: everything from the Host arrived -> merge it, then send ours.
+  Future<void> _joinTry(String id, _Session s) async {
+    if (s.finished ||
+        s.expect == null ||
+        s.got < s.expect! ||
+        s.cfg == null) {
+      return;
+    }
+    s.finished = true;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final db = AppDb.instance;
+      final prof = Profile.fromJson({...s.cfg!, 'slot': 0});
+      await ProfileStore.save(prof);
+      await db.use(prof);
+      s.sentDels = [...?sp.getStringList('pending_del')];
+      await db.syncApply(s.rows, fromHost: true);
+      await db.syncDeletes(s.sentDels); // keep our deletes if the Host re-sent them
+      s.exportAt = DateTime.now().millisecondsSinceEpoch;
+      final mine = await db.syncExport(forJoin: false);
+      final ch = _chunks(mine);
+      for (final c in ch) {
+        await _send(id, {'t': 'rows', 'r': c});
+      }
+      await _send(id, {'t': 'joindone', 'n': ch.length, 'dels': s.sentDels});
+    } catch (e) {
+      _log('Sync error: $e');
+      if (s.done?.isCompleted == false) s.done!.complete(false);
+    }
+  }
+
+  Future<void> _joinAck(_Session s) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await AppDb.instance.syncMarkSent(s.exportAt);
+      final left = [...?sp.getStringList('pending_del')]
+        ..removeWhere(s.sentDels.contains);
+      await sp.setStringList('pending_del', left);
+      await sp.setInt('since_${s.hostKey}', s.hostNow);
+      changes.value++;
+      if (s.done?.isCompleted == false) s.done!.complete(true);
+    } catch (e) {
+      _log('Sync error: $e');
+      if (s.done?.isCompleted == false) s.done!.complete(false);
+    }
+  }
+
+  void _onPayload(String id, Payload p) {
+    final s = _sessions[id];
+    final b = p.bytes;
+    if (s == null || p.type != PayloadType.BYTES || b == null) return;
+    final m = jsonDecode(utf8.decode(b)) as Map<String, dynamic>;
+    switch (m['t']) {
+      case 'hello':
+        _hostSend(id, (m['since'] as int?) ?? 0);
+        break;
+      case 'cfg':
+        s.cfg = m['p'] as Map<String, dynamic>;
+        _joinTry(id, s);
+        break;
+      case 'rows':
+        s.rows.addAll(m['r'] as List);
+        s.got++;
+        if (s.host) {
+          _hostTry(id, s);
+        } else {
+          _joinTry(id, s);
+        }
+        break;
+      case 'hostdone':
+        s.expect = m['n'] as int;
+        s.hostNow = m['now'] as int;
+        _joinTry(id, s);
+        break;
+      case 'joindone':
+        s.expect = m['n'] as int;
+        s.dels = (m['dels'] as List?) ?? [];
+        _hostTry(id, s);
+        break;
+      case 'ack':
+        _joinAck(s);
+        break;
+    }
+  }
+
+  /// Connect to [h] and sync. Returns true when both directions finished.
+  Future<bool> joinSync(HostInfo h) async {
+    if (!await _perms()) return false;
+    final sp = await SharedPreferences.getInstance();
+    final id = await devId();
+    final paired = sp.getString('paired_host');
+    if (paired != null && paired != h.key) {
+      // a different Host/profile than before: start from a clean Join database
+      await AppDb.instance.wipe(0);
+      await sp.remove('pending_del');
+    }
+    await AppDb.instance.use(await ProfileStore.load(0) ?? Profile.join());
+    final since = paired == h.key ? (sp.getInt('since_${h.key}') ?? 0) : 0;
+    final s = _Session(false)
+      ..hostKey = h.key
+      ..peerName = h.name
+      ..done = Completer<bool>();
+    final nick = 'Join ${id.substring(0, 3)}|$id';
+    try {
+      await Nearby().requestConnection(
+        nick,
+        h.endpointId,
+        onConnectionInitiated: (eid, info) async {
+          _sessions[eid] = s;
+          await Nearby().acceptConnection(
+            eid,
+            onPayLoadRecieved: (e, p) => _onPayload(e, p),
+            onPayloadTransferUpdate: (_, __) {},
+          );
+        },
+        onConnectionResult: (eid, st) {
+          if (st == Status.CONNECTED) {
+            _send(eid, {'t': 'hello', 'since': since});
+          } else if (s.done?.isCompleted == false) {
+            s.done!.complete(false);
+          }
+        },
+        onDisconnected: (eid) {
+          if (s.done?.isCompleted == false) s.done!.complete(false);
+        },
+      );
+    } catch (e) {
+      _log('Could not connect: $e');
+      return false;
+    }
+    final ok = await s.done!.future
+        .timeout(const Duration(seconds: 90), onTimeout: () => false);
+    _sessions.remove(h.endpointId);
+    try {
+      await Nearby().disconnectFromEndpoint(h.endpointId);
+    } catch (_) {}
+    if (ok) {
+      await sp.setString('paired_host', h.key);
+      await sp.setString('paired_name', h.name);
+      _log('Synced with ${h.name}');
+    } else {
+      _log('Sync failed, try again');
+    }
+    return ok;
+  }
+
+  /// Join screen: list nearby Hosts that are syncing.
+  Future<void> discover(void Function(List<HostInfo>) onHosts) async {
+    if (!await _perms()) return;
+    final found = <String, HostInfo>{};
+    try {
+      await Nearby().stopDiscovery();
+    } catch (_) {}
+    try {
+      await Nearby().startDiscovery(
+        'Join',
+        _strategy,
+        onEndpointFound: (id, name, sid) {
+          final h = _parseHost(id, name);
+          if (h == null) return;
+          found[id] = h;
+          onHosts(found.values.toList());
+        },
+        onEndpointLost: (id) {
+          found.remove(id);
+          onHosts(found.values.toList());
+        },
+        serviceId: _serviceId,
+      );
+    } catch (e) {
+      _log('Search error: $e');
+    }
+  }
+
+  Future<void> stopDiscover() async {
+    try {
+      await Nearby().stopDiscovery();
+    } catch (_) {}
+  }
+
+  // ------------------------------------------------------- auto sync
+
+  /// Join: final sync (Host must be reachable), then forget the Host and wipe this phone's copy.
+  Future<bool> endSync() async {
+    if (!await syncNow()) return false;
+    stopAuto();
+    final sp = await SharedPreferences.getInstance();
+    final key = sp.getString('paired_host');
+    await AppDb.instance.wipe(0);
+    await ProfileStore.delete(0);
+    for (final k in ['paired_host', 'paired_name', 'pending_del', 'since_$key']) {
+      await sp.remove(k);
+    }
+    return true;
+  }
+
+  Timer? _auto;
+  bool _busy = false;
+
+  /// While the Join screen is open: look for the paired Host every minute.
+  void startAuto() {
+    _auto?.cancel();
+    _auto = Timer.periodic(const Duration(seconds: 60), (_) => syncNow());
+    Timer(const Duration(seconds: 15), () {
+      if (_auto != null) syncNow();
+    });
+  }
+
+  void stopAuto() {
+    _auto?.cancel();
+    _auto = null;
+  }
+
+  /// Look for the paired Host for a few seconds; sync if it is nearby.
+  Future<bool> syncNow() async {
+    final sp = await SharedPreferences.getInstance();
+    final key = sp.getString('paired_host');
+    if (key == null || _busy) return false;
+    _busy = true;
+    try {
+      if (!await _perms()) return false;
+      final found = Completer<HostInfo?>();
+      try {
+        await Nearby().stopDiscovery();
+      } catch (_) {}
+      await Nearby().startDiscovery(
+        'Join',
+        _strategy,
+        onEndpointFound: (id, name, sid) {
+          final h = _parseHost(id, name);
+          if (h != null && h.key == key && !found.isCompleted) {
+            found.complete(h);
+          }
+        },
+        onEndpointLost: (_) {},
+        serviceId: _serviceId,
+      );
+      final h = await found.future
+          .timeout(const Duration(seconds: 12), onTimeout: () => null);
+      await Nearby().stopDiscovery();
+      if (h == null) {
+        _log('Host not nearby');
+        return false;
+      }
+      return await joinSync(h);
+    } catch (e) {
+      _log('Sync error: $e');
+      return false;
+    } finally {
+      _busy = false;
+    }
+  }
+}
+
+/// Host: opened from the sync icon. Syncing stays on until you press Stop.
+class HostSyncPage extends StatefulWidget {
+  final Profile profile;
+  const HostSyncPage({super.key, required this.profile});
+
+  @override
+  State<HostSyncPage> createState() => _HostSyncPageState();
+}
+
+class _HostSyncPageState extends State<HostSyncPage> {
+  @override
+  void initState() {
+    super.initState();
+    SyncService.instance.startHost(widget.profile);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SyncService.instance;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sync')),
+      body: ValueListenableBuilder<bool>(
+        valueListenable: s.hostOn,
+        builder: (_, on, __) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Icon(on ? Icons.bluetooth_connected : Icons.bluetooth_disabled,
+                size: 64),
+            const SizedBox(height: 12),
+            Center(
+              child: Text(
+                on ? 'Visible as "${widget.profile.name}"' : 'Not syncing',
+                style: const TextStyle(fontSize: 18),
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Center(
+              child: Text(
+                'On the other phone: Join, then tap this profile.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () =>
+                  on ? s.stopHost() : s.startHost(widget.profile),
+              child: Text(on ? 'Stop syncing' : 'Start syncing'),
+            ),
+            const Divider(height: 32),
+            ValueListenableBuilder<List<String>>(
+              valueListenable: s.log,
+              builder: (_, l, __) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final e in l)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Text(e),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

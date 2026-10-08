@@ -18,6 +18,7 @@ class Visit {
   final double due; // price owed for this visit, locked when it was scanned
   final int owed; // OTHER unpaid visits of this vehicle
   final double owedAmt; // money owed for those, at the prices of their days
+  final bool own; // created on THIS device (a Join may delete only these)
 
   const Visit({
     required this.id,
@@ -32,6 +33,7 @@ class Visit {
     this.due = 0,
     this.owed = 0,
     this.owedAmt = 0,
+    this.own = false,
   });
 
   bool get paid => paidUntil > DateTime.now().millisecondsSinceEpoch;
@@ -59,6 +61,7 @@ class Visit {
         due: due ?? this.due,
         owed: owed ?? this.owed,
         owedAmt: owedAmt ?? this.owedAmt,
+        own: own,
       );
 
   factory Visit.fromMap(Map<String, Object?> m) => Visit(
@@ -74,6 +77,7 @@ class Visit {
         due: ((m['due'] as num?) ?? 0).toDouble(),
         owed: (m['owed'] as int?) ?? 0,
         owedAmt: ((m['owed_amt'] as num?) ?? 0).toDouble(),
+        own: m['own'] == 1,
       );
 }
 
@@ -120,6 +124,7 @@ class AppDb {
       paid_until  INTEGER NOT NULL DEFAULT 0,
       amount      REAL NOT NULL DEFAULT 0,
       due         REAL NOT NULL DEFAULT 0,
+      own         INTEGER NOT NULL DEFAULT 0,
       updated_at  INTEGER NOT NULL,
       synced      INTEGER NOT NULL DEFAULT 0,
       UNIQUE(vehicle_id, day)
@@ -130,7 +135,7 @@ class AppDb {
   // unpaid totals minus this visit itself.
   static const _sel =
       'SELECT v.id, ve.plate, v.day, v.scan_at, v.paid_at, v.paid_until, '
-      'v.amount, v.due, ve.color, ve.vtype, '
+      'v.amount, v.due, v.own, ve.color, ve.vtype, '
       'MAX(0, ve.owed_n - (CASE WHEN v.paid_until = 0 THEN 1 ELSE 0 END)) AS owed, '
       'MAX(0, ve.owed_amt - (CASE WHEN v.paid_until = 0 THEN v.due ELSE 0 END)) AS owed_amt '
       'FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id';
@@ -209,7 +214,7 @@ class AppDb {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 4,
+      version: 5,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -242,6 +247,10 @@ class AppDb {
               'ALTER TABLE visits ADD COLUMN due REAL NOT NULL DEFAULT 0');
         }
         if (oldV < 4) await _backfillOwed(d);
+        if (oldV >= 3 && oldV < 5) {
+          await d.execute(
+              'ALTER TABLE visits ADD COLUMN own INTEGER NOT NULL DEFAULT 0');
+        }
       },
       onCreate: (d, v) async {
         await d.execute(_vehiclesSql);
@@ -347,6 +356,7 @@ class AppDb {
       'scan_at': now,
       'paid_until': until,
       'due': due,
+      'own': 1,
       'updated_at': now,
       'synced': 0,
     });
@@ -363,6 +373,7 @@ class AppDb {
         due: due,
         owed: owed,
         owedAmt: owedAmt,
+        own: true,
       ),
       isNew: true,
     );
@@ -548,6 +559,7 @@ class AppDb {
       await d.update('visits', {'due': due}, where: 'id = ?', whereArgs: [v.id]);
       await _owe(d, cur.first['vehicle_id'] as int, 0, due - old);
     }
+    await _touchToday(v.plate);
     return v.copyWith(vtype: t, due: due);
   }
 
@@ -559,12 +571,19 @@ class AppDb {
       where: 'plate = ?',
       whereArgs: [v.plate],
     );
+    await _touchToday(v.plate);
     return v.copyWith(color: color);
   }
 
   /// Fix a misread plate: moves this visit to the right vehicle (created if
   /// new). Merges into an existing same-day visit of that vehicle if any.
   Future<Visit> updatePlate(Visit v, String newPlate) async {
+    final r = await _updatePlate(v, newPlate);
+    if (newPlate != v.plate) await _pendingDel(v.plate, v.day);
+    return r;
+  }
+
+  Future<Visit> _updatePlate(Visit v, String newPlate) async {
     final d = await _database;
     if (newPlate == v.plate) return v;
     return d.transaction<Visit>((t) async {
@@ -659,6 +678,17 @@ class AppDb {
 
   Future<void> deleteVisit(int id) async {
     final d = await _database;
+    final pr = await d.rawQuery(
+        'SELECT ve.plate, v.day FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id WHERE v.id = ?',
+        [id]);
+    await _deleteVisit(id);
+    if (pr.isNotEmpty) {
+      await _pendingDel(pr.first['plate'] as String, pr.first['day'] as String);
+    }
+  }
+
+  Future<void> _deleteVisit(int id) async {
+    final d = await _database;
     await d.transaction((t) async {
       final r = await t.query('visits',
           columns: ['vehicle_id', 'paid_until', 'due'],
@@ -721,6 +751,241 @@ class AppDb {
       [day, if (q.isNotEmpty) '%$q%'],
     );
     return rows.map(Visit.fromMap).toList();
+  }
+
+  // ---------------- sync (see sync.dart) ----------------
+
+  /// A Join may delete / edit only visits its own scans created.
+  bool canDelete(Visit v) => !_profile.isJoin || v.own;
+
+  Future<void> _pendingDel(String plate, String day) async {
+    if (!_profile.isJoin) return;
+    final sp = await SharedPreferences.getInstance();
+    await sp.setStringList(
+        'pending_del', [...?sp.getStringList('pending_del'), '$plate|$day']);
+  }
+
+  /// Bump today's visit of [plate] so a color/type change gets synced.
+  Future<void> _touchToday(String plate) async {
+    final d = await _database;
+    await d.rawUpdate(
+        'UPDATE visits SET updated_at = ?, synced = 0 WHERE day = ? AND vehicle_id = (SELECT id FROM vehicles WHERE plate = ?)',
+        [_now(), today(), plate]);
+  }
+
+  /// Records to send. forJoin: Host -> Join ([since] = Host-clock marker of the
+  /// last sync, 0 = first sync: today + unpaid only). Otherwise Join -> Host:
+  /// everything not synced yet.
+  Future<List<Map<String, Object?>>> syncExport(
+      {required bool forJoin, int since = 0}) async {
+    final d = await _database;
+    final first = forJoin && since == 0;
+    final String where, sw;
+    final List<Object?> args, sargs;
+    if (!forJoin) {
+      where = 'v.synced = 0';
+      sw = 'synced = 0';
+      args = [];
+      sargs = [];
+    } else if (first) {
+      where = '(v.day = ? OR v.paid_until = 0)';
+      sw = 'until > ?';
+      args = [today()];
+      sargs = [_now()];
+    } else {
+      where = 'v.updated_at >= ?';
+      sw = 'updated_at >= ?';
+      args = [since];
+      sargs = [since];
+    }
+    final rows = await d.rawQuery(
+        'SELECT ve.plate, ve.vtype, ve.color, ve.last_scan, v.day, v.scan_at, '
+        'v.paid_at, v.paid_until, v.amount, v.due '
+        'FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id WHERE $where',
+        args);
+    final out = <Map<String, Object?>>[
+      for (final r in rows)
+        {
+          'p': r['plate'],
+          'vt': r['vtype'],
+          'c': r['color'],
+          'ls': r['last_scan'],
+          'd': r['day'],
+          's': r['scan_at'],
+          'pa': r['paid_at'],
+          'pu': r['paid_until'],
+          'a': r['amount'],
+          'du': r['due'],
+        },
+    ];
+    final subs = await d.rawQuery('SELECT plate, until FROM subs WHERE $sw', sargs);
+    for (final s in subs) {
+      out.add({'sub': true, 'p': s['plate'], 'u': s['until']});
+    }
+    return out;
+  }
+
+  /// Merge records from the peer. fromHost = true on the Join device.
+  /// Paid wins, the larger amount wins, the earliest scan time wins.
+  Future<void> syncApply(List<dynamic> recs, {required bool fromHost}) async {
+    final d = await _database;
+    await d.transaction((t) async {
+      final now = _now();
+      for (final raw in recs) {
+        final r = raw as Map<String, dynamic>;
+        if (r['sub'] == true) {
+          final sp = r['p'] as String;
+          final su = r['u'] as int;
+          final c = await t.query('subs',
+              where: 'plate = ?', whereArgs: [sp], limit: 1);
+          if (c.isEmpty || su > (c.first['until'] as int)) {
+            await t.insert(
+              'subs',
+              {
+                'plate': sp,
+                'until': su,
+                'updated_at': now,
+                'synced': fromHost ? 1 : 0,
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+          continue;
+        }
+        final plate = r['p'] as String;
+        final day = r['d'] as String;
+        var vChanged = false;
+        final vr = await t.query('vehicles',
+            where: 'plate = ?', whereArgs: [plate], limit: 1);
+        int vid;
+        if (vr.isEmpty) {
+          vid = await t.insert('vehicles', {
+            'plate': plate,
+            'vtype': r['vt'],
+            'color': r['c'],
+            'last_scan': (r['ls'] as int?) ?? 0,
+            'updated_at': now,
+            'synced': 1,
+          });
+        } else {
+          vid = vr.first['id'] as int;
+          final up = <String, Object?>{};
+          final ls = (r['ls'] as int?) ?? 0;
+          if (ls > (vr.first['last_scan'] as int)) up['last_scan'] = ls;
+          if (r['vt'] != null &&
+              r['vt'] != vr.first['vtype'] &&
+              (fromHost || vr.first['vtype'] == null)) {
+            up['vtype'] = r['vt'];
+          }
+          if (r['c'] != null &&
+              r['c'] != vr.first['color'] &&
+              (fromHost || vr.first['color'] == null)) {
+            up['color'] = r['c'];
+          }
+          if (up.isNotEmpty) {
+            vChanged = true;
+            up['updated_at'] = now;
+            await t.update('vehicles', up, where: 'id = ?', whereArgs: [vid]);
+          }
+        }
+        final rScan = r['s'] as int;
+        final rPaidAt = r['pa'] as int?;
+        final rUntil = r['pu'] as int;
+        final rAmt = (r['a'] as num).toDouble();
+        final rDue = (r['du'] as num).toDouble();
+        final ex = await t.query('visits',
+            where: 'vehicle_id = ? AND day = ?',
+            whereArgs: [vid, day],
+            limit: 1);
+        if (ex.isEmpty) {
+          await t.insert('visits', {
+            'vehicle_id': vid,
+            'day': day,
+            'scan_at': rScan,
+            'paid_at': rPaidAt,
+            'paid_until': rUntil,
+            'amount': rAmt,
+            'due': rDue,
+            'own': 0,
+            'updated_at': now,
+            'synced': fromHost ? 1 : 0,
+          });
+          if (rUntil == 0) await _owe(t, vid, 1, rDue);
+          continue;
+        }
+        final e = ex.first;
+        final eUntil = e['paid_until'] as int;
+        final eDue = (e['due'] as num).toDouble();
+        final eAmt = (e['amount'] as num).toDouble();
+        final eScan = e['scan_at'] as int;
+        final ePaidAt = e['paid_at'] as int?;
+        final mScan = eScan < rScan ? eScan : rScan;
+        final mUntil = eUntil > rUntil ? eUntil : rUntil;
+        final mAmt = eAmt > rAmt ? eAmt : rAmt;
+        final mDue = eDue > rDue ? eDue : rDue;
+        final mPaidAt = (ePaidAt ?? 0) >= (rPaidAt ?? 0) ? ePaidAt : rPaidAt;
+        final same = mScan == eScan &&
+            mUntil == eUntil &&
+            mAmt == eAmt &&
+            mDue == eDue &&
+            mPaidAt == ePaidAt;
+        if (same && !vChanged) continue;
+        final matchesRemote = mScan == rScan &&
+            mUntil == rUntil &&
+            mAmt == rAmt &&
+            mDue == rDue &&
+            mPaidAt == rPaidAt;
+        await t.update(
+          'visits',
+          {
+            'scan_at': mScan,
+            'paid_at': mPaidAt,
+            'paid_until': mUntil,
+            'amount': mAmt,
+            'due': mDue,
+            'updated_at': now,
+            'synced': (fromHost && matchesRemote) ? 1 : 0,
+          },
+          where: 'id = ?',
+          whereArgs: [e['id']],
+        );
+        final bn = eUntil == 0 ? 1 : 0, an = mUntil == 0 ? 1 : 0;
+        final bd = eUntil == 0 ? eDue : 0.0, ad = mUntil == 0 ? mDue : 0.0;
+        if (bn != an || bd != ad) await _owe(t, vid, an - bn, ad - bd);
+      }
+    });
+  }
+
+  /// Delete visits a Join removed ("plate|day" keys).
+  Future<void> syncDeletes(List<dynamic> keys) async {
+    if (keys.isEmpty) return;
+    final d = await _database;
+    await d.transaction((t) async {
+      for (final k in keys) {
+        final s = (k as String).split('|');
+        final r = await t.rawQuery(
+            'SELECT v.id, v.vehicle_id, v.paid_until, v.due FROM visits v '
+            'JOIN vehicles ve ON ve.id = v.vehicle_id WHERE ve.plate = ? AND v.day = ?',
+            [s[0], s[1]]);
+        if (r.isEmpty) continue;
+        if (r.first['paid_until'] == 0) {
+          await _owe(t, r.first['vehicle_id'] as int, -1,
+              -(r.first['due'] as num).toDouble());
+        }
+        await t.delete('visits', where: 'id = ?', whereArgs: [r.first['id']]);
+      }
+      await t.delete('vehicles',
+          where: 'owed_n = 0 AND id NOT IN (SELECT vehicle_id FROM visits)');
+    });
+  }
+
+  /// The Host confirmed everything up to [upTo] arrived.
+  Future<void> syncMarkSent(int upTo) async {
+    final d = await _database;
+    await d.rawUpdate(
+        'UPDATE visits SET synced = 1 WHERE synced = 0 AND updated_at <= ?', [upTo]);
+    await d.rawUpdate(
+        'UPDATE subs SET synced = 1 WHERE synced = 0 AND updated_at <= ?', [upTo]);
   }
 
   Future<List<Visit>> todayList() async {

@@ -38,6 +38,7 @@ class _AllDataPageState extends State<AllDataPage> {
 
   bool _match(Visit v) {
     if (_type != null && v.vtype != _type) return false;
+    if (_p.isJoin && _unpaid && v.paid) return false;
     if (_color != null && (v.color ?? '') != _color) return false;
     if (_from != null && _to != null) {
       final t = DateTime.fromMillisecondsSinceEpoch(v.scanAt);
@@ -51,7 +52,7 @@ class _AllDataPageState extends State<AllDataPage> {
 
   Future<void> _load() async {
     final days = await AppDb.instance.daysWithData();
-    final all = _unpaid ? await AppDb.instance.allUnpaid(q: _q) : await AppDb.instance.visitsOn(_day, q: _q);
+    final all = (_unpaid && !_p.isJoin) ? await AppDb.instance.allUnpaid(q: _q) : await AppDb.instance.visitsOn(_day, q: _q);
     final r = all.where(_match).toList();
     if (mounted) {
       setState(() {
@@ -94,7 +95,7 @@ class _AllDataPageState extends State<AllDataPage> {
   }
 
   Future<void> _pickDay() async {
-    if (_days.isEmpty) return;
+    if (_days.isEmpty || _p.isJoin) return;
     final list = _days.toList()..sort();
     final init = _days.contains(_day) ? _day : list.last;
     final d = await showDatePicker(
@@ -191,7 +192,7 @@ class _AllDataPageState extends State<AllDataPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text('All data (${_rows.length})'),
-        actions: [
+        actions: _p.isJoin ? [] : [
           IconButton(
             icon: const Icon(Icons.bar_chart),
             tooltip: 'Statistics',
@@ -234,7 +235,7 @@ class _AllDataPageState extends State<AllDataPage> {
             child: Row(
               children: [
                 _chip(
-                  _unpaid ? 'All days' : _day == AppDb.instance.today() ? 'Today' : _day,
+                  (_unpaid && !_p.isJoin) ? 'All days' : _day == AppDb.instance.today() ? 'Today' : _day,
                   true,
                   _pickDay,
                 ),

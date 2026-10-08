@@ -14,6 +14,7 @@ import 'plate.dart';
 import 'profile.dart';
 import 'profile_page.dart';
 import 'scan_view.dart';
+import 'sync.dart';
 import 'visit_info.dart';
 
 void main() {
@@ -111,8 +112,13 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(() {
-      if (_camOn &&
+    if (widget.mode == AppMode.host) {
+      SyncService.instance.askAccept = _askJoin;
+    } else {
+      SyncService.instance.startAuto();
+    }
+    SyncService.instance.changes.addListener(_onSync);
+    _scroll.addListener(() { if (_camOn &&
           _scroll.position.userScrollDirection != ScrollDirection.idle) {
         setState(() => _camOn = false);
       }
@@ -122,14 +128,83 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    SyncService.instance.changes.removeListener(_onSync);
+    SyncService.instance.askAccept = null;
+    if (widget.mode == AppMode.host) {
+      SyncService.instance.stopHost();
+    } else {
+      SyncService.instance.stopAuto();
+    }
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  void _hold() =>
-      _holdUntil = DateTime.now().add(const Duration(seconds: _holdSec));
+  void _onSync() {
+    if (mounted) _refresh();
+  }
+
+  Future<bool> _askJoin(String name) async {
+    if (!mounted) return false;
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Allow "$name"?'),
+        content: const Text('This device wants to sync with this profile.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Deny')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Allow')),
+        ],
+      ),
+    );
+    return r == true;
+  }
+
+  Future<void> _openSync() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => HostSyncPage(profile: _p)),
+      );
+
+  Future<void> _syncNow() async {
+    _toast('Looking for the host...');
+    final ok = await SyncService.instance.syncNow();
+    if (!mounted) return;
+    _toast(ok ? 'Synced' : SyncService.instance.status.value);
+  }
+  Future<void> _endSync() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('End sync?'),
+        content: const Text(
+            'The host must be nearby. Your scans and paid marks are sent to it, then this phone is disconnected and its data removed.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('End sync')),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    _toast('Looking for the host...');
+    final ok = await SyncService.instance.endSync();
+    if (!mounted) return;
+    if (!ok) {
+      _toast('Host not reachable. Sync not ended.');
+      return;
+    }
+    Navigator.pushAndRemoveUntil(context,
+        MaterialPageRoute(builder: (_) => const ModePage()), (_) => false);
+  }
+
+  void _hold() => _holdUntil = DateTime.now().add(const Duration(seconds: _holdSec));
 
   Future<void> _refresh() async {
     final list = await AppDb.instance.todayList();
@@ -310,6 +385,22 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: Text(isHost ? 'Host · ${_p.name}' : 'Join'),
         actions: [
+          ValueListenableBuilder<bool>(
+            valueListenable: SyncService.instance.hostOn,
+            builder: (_, on, __) => IconButton(
+              icon: Icon(isHost
+                  ? (on ? Icons.bluetooth_connected : Icons.bluetooth_searching)
+                  : Icons.sync),
+              tooltip: isHost ? 'Sync' : 'Sync now',
+              onPressed: isHost ? _openSync : _syncNow,
+            ),
+          ),
+          if (!isHost)
+            IconButton(
+              icon: const Icon(Icons.logout),
+              tooltip: 'End sync',
+              onPressed: _endSync,
+            ),
           if (isHost)
             IconButton(
               icon: const Icon(Icons.people),
@@ -384,7 +475,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 16),
             if (_last != null) SizedBox(width: double.infinity, child: _resultCard(_last!)),
             const SizedBox(height: 16),
-            if (isHost) ...[
+            ...[
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -429,6 +520,7 @@ class _HomePageState extends State<HomePage> {
                   onPressed: () => _pay(v),
                   child: Text(payLabel(_p, v.vtype)),
                 ),
+          if (AppDb.instance.canDelete(v))
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Delete',
@@ -552,6 +644,7 @@ class _HomePageState extends State<HomePage> {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
+                  if (AppDb.instance.canDelete(v))
                   OutlinedButton(
                     onPressed: () => _startEdit(v),
                     child: const Text('Edit'),
@@ -561,6 +654,7 @@ class _HomePageState extends State<HomePage> {
                       onPressed: () => _pay(v),
                       child: Text(payLabel(_p, v.vtype)),
                     ),
+                  if (AppDb.instance.canDelete(v))
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
                     tooltip: 'Delete',
