@@ -26,6 +26,7 @@ class Profile {
   final List<String> exempt;
   final Map<String, String> watch; // plate -> reason
   final bool haptic;
+  final bool customPay;
   final List<Expense> expenses;
   final int keepMonths; // months of data kept
 
@@ -45,6 +46,7 @@ class Profile {
     this.exempt = const [],
     this.watch = const {},
     this.haptic = true,
+    this.customPay = false,
     this.keepMonths = 1,
   });
 
@@ -56,7 +58,19 @@ class Profile {
 
   double priceFor(String vtype) => typePrices[vtype] ?? price;
 
-  bool isExempt(String plate) => lookalikes(plate).any(exempt.contains);
+  bool isExempt(String plate) {
+    final n = DateTime.now();
+    final today =
+        '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+    for (final e in exempt) {
+      final p = e.split('|');
+      if ((p.length < 2 || p[1].compareTo(today) >= 0) &&
+          lookalikes(plate).contains(p[0])) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   String? watchNote(String plate) {
     for (final a in lookalikes(plate)) {
@@ -98,6 +112,7 @@ class Profile {
         'exempt': exempt,
         'watch': watch,
         'haptic': haptic,
+        'customPay': customPay,
         'keepMonths': keepMonths,
         'expenses': expenses.map((e) => e.toJson()).toList(),
       };
@@ -126,6 +141,7 @@ class Profile {
             e.key as String: e.value as String
         },
         haptic: (j['haptic'] as bool?) ?? true,
+        customPay: (j['customPay'] as bool?) ?? false,
         keepMonths: (j['keepMonths'] as int?) ?? 1,
         expenses: [
           for (final e in ((j['expenses'] as List?) ?? []))

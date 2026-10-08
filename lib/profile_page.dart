@@ -147,6 +147,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late List<String> _ex = [...?widget.initial?.exempt];
   late Map<String, String> _wt = {...?widget.initial?.watch};
   late bool _hap = widget.initial?.haptic ?? true;
+  late bool _cp = widget.initial?.customPay ?? false;
   int get _keepM => widget.initial?.keepMonths ?? 1;
   late final _keep = TextEditingController(
       text: '${_keepM % 12 == 0 ? _keepM ~/ 12 : _keepM}');
@@ -161,6 +162,10 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   Future<void> _addPlate({required bool watch}) async {
     final pc = TextEditingController();
     final nc = TextEditingController();
+    var perm = true;
+    var until = DateTime.now().add(const Duration(days: 30));
+    String fmt(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -174,6 +179,34 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               textCapitalization: TextCapitalization.characters,
               decoration: const InputDecoration(labelText: 'Plate'),
             ),
+            if (!watch)
+              StatefulBuilder(
+                builder: (c2, set) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Permanent'),
+                      value: perm,
+                      onChanged: (v) => set(() => perm = v),
+                    ),
+                    if (!perm)
+                      TextButton.icon(
+                        icon: const Icon(Icons.event),
+                        label: Text('Until ${fmt(until)}'),
+                        onPressed: () async {
+                          final d = await showDatePicker(
+                            context: c2,
+                            initialDate: until,
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime(2100),
+                          );
+                          if (d != null) set(() => until = d);
+                        },
+                      ),
+                  ],
+                ),
+              ),
             if (watch)
               TextField(
                 controller: nc,
@@ -197,8 +230,9 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     setState(() {
       if (watch) {
         _wt[plate] = nc.text.trim();
-      } else if (!_ex.contains(plate)) {
-        _ex.add(plate);
+      } else {
+        _ex.removeWhere((e) => e.split('|').first == plate);
+        _ex.add(perm ? plate : '$plate|${fmt(until)}');
       }
     });
   }
@@ -248,6 +282,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         exempt: _ex,
         watch: _wt,
         haptic: _hap,
+        customPay: _cp,
         keepMonths: (int.tryParse(_keep.text.trim()) ?? 1).clamp(1, 999).toInt() *
             (_keepUnit == 'years' ? 12 : 1),
       ),
@@ -343,6 +378,13 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             initiallyExpanded: _rev,
             children: [
               SwitchListTile(
+                title: const Text('Custom price on payment'),
+                subtitle:
+                    const Text('Shows a "Custom ₱" button to set the amount'),
+                value: _cp,
+                onChanged: (v) => setState(() => _cp = v),
+              ),
+              SwitchListTile(
                 title: const Text('Vibrate on scan'),
                 subtitle: const Text('1 buzz paid · 2 unpaid · 3 watch plate'),
                 value: _hap,
@@ -358,7 +400,10 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               for (final p in _ex)
                 ListTile(
                   dense: true,
-                  title: Text(p),
+                  title: Text(p.split('|').first),
+                  subtitle: Text(p.contains('|')
+                      ? 'Until ${p.split('|')[1]}'
+                      : 'Permanent'),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () => setState(() => _ex.remove(p)),

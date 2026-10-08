@@ -313,7 +313,8 @@ class SyncService {
       ..hostKey = h.key
       ..peerName = h.name
       ..done = Completer<bool>();
-    final nick = 'Join ${id.substring(0, 3)}|$id';
+    final user = (sp.getString('join_user') ?? 'Join').replaceAll('|', ' ');
+    final nick = '$user|$id';
     try {
       await Nearby().requestConnection(
         nick,

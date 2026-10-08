@@ -147,6 +147,9 @@ class _ScanViewState extends State<ScanView> {
     try {
       final img = _toInput(f);
       final plate = img == null ? null : await _scanner.read(img);
+      if (plate == null && _lastKey != null && now - _lastHit > 3000) {
+        _lastKey = null; // plate left the view: allow scanning it again
+      }
       if (plate != null && mounted) {
         if (now - _lastHit > 2000) _reads.clear();
         _lastHit = now;
@@ -155,11 +158,11 @@ class _ScanViewState extends State<ScanView> {
         setState(() => _msg = plate);
         if (_reads.length == 2 && _key(_reads[0]) == _key(_reads[1])) {
           final k = _key(plate);
-          final sameCar = k == _lastKey && now - _lastAccept < 5000;
+          final sameCar = k == _lastKey;
           _reads.clear();
           _lastKey = k;
           _lastAccept = now;
-          _pauseUntil = now + 1000;
+          _pauseUntil = now + 300;
           if (!sameCar) widget.onPlate(plate);
         }
       }

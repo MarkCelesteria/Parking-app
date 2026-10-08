@@ -380,7 +380,7 @@ class AppDb {
   }
 
   /// Take a payment according to the profile's mode and the vehicle's price.
-  Future<Visit> pay(Visit v) async {
+  Future<Visit> pay(Visit v, {double? price}) async {
     final d = await _database;
     final now = _now();
     final pr = _profile;
@@ -406,7 +406,7 @@ class AppDb {
         );
         break;
     }
-    final amount = v.amount + pr.priceFor(v.vtype);
+    final amount = v.amount + (price ?? pr.priceFor(v.vtype));
     final before = await d.query('visits',
         columns: ['vehicle_id', 'paid_until', 'due'],
         where: 'id = ?',

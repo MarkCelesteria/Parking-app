@@ -18,11 +18,13 @@ class _JoinPageState extends State<JoinPage> {
   List<HostInfo> _hosts = [];
   String? _busy; // endpoint id being synced
   String? _pairedName;
+  final _user = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     SharedPreferences.getInstance().then((sp) {
+      _user.text = sp.getString('join_user') ?? '';
       if (mounted) setState(() => _pairedName = sp.getString('paired_name'));
     });
     _search();
@@ -45,6 +47,13 @@ class _JoinPageState extends State<JoinPage> {
   }
 
   Future<void> _join(HostInfo h) async {
+    final u = _user.text.trim();
+    if (u.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enter your username first')));
+      return;
+    }
+    (await SharedPreferences.getInstance()).setString('join_user', u);
     setState(() => _busy = h.endpointId);
     await SyncService.instance.stopDiscover();
     final ok = await SyncService.instance.joinSync(h);
@@ -85,6 +94,17 @@ class _JoinPageState extends State<JoinPage> {
             ),
           ),
           const SizedBox(height: 16),
+          TextField(
+            controller: _user,
+            textCapitalization: TextCapitalization.words,
+            maxLength: 20,
+            decoration: const InputDecoration(
+              labelText: 'Your username',
+              prefixIcon: Icon(Icons.person),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
           for (final h in _hosts)
             Card(
               child: ListTile(

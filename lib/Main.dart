@@ -93,7 +93,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  static const _holdSec = 4; // camera pauses this long after a scan
+  static const _holdSec = 1; // camera pauses this long after a scan
 
   final _ctrl = TextEditingController();
   final _focus = FocusNode();
@@ -254,8 +254,8 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
-  Future<void> _pay(Visit v) async {
-    final nv = await AppDb.instance.pay(v);
+  Future<void> _pay(Visit v, {double? price}) async {
+    final nv = await AppDb.instance.pay(v, price: price);
     _hold();
     if (!mounted) return;
     setState(() {
@@ -263,6 +263,37 @@ class _HomePageState extends State<HomePage> {
       if (_editing?.id == v.id) _editing = nv;
     });
     await _refresh();
+  }
+
+  Future<void> _customPay(Visit v) async {
+    _holdUntil = DateTime.now().add(const Duration(minutes: 2)); // camera waits
+    final c =
+        TextEditingController(text: _p.priceFor(v.vtype).toStringAsFixed(0));
+    final price = await showDialog<double>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Custom price · ${v.plate}'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Amount ₱ (0 = free)'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final x = double.tryParse(c.text.trim());
+              if (x != null && x >= 0) Navigator.pop(d, x);
+            },
+            child: const Text('Mark paid'),
+          ),
+        ],
+      ),
+    );
+    _hold();
+    if (price != null) await _pay(v, price: price);
   }
 
   Future<void> _applyVisit(Visit nv) async {
@@ -511,6 +542,7 @@ class _HomePageState extends State<HomePage> {
       leading: _p.color ? colorDot(v.color) : null,
       title: Text(v.plate),
       subtitle: info.isEmpty ? null : Text(info),
+      onLongPress: v.paid || !_p.hasPrice || !_p.customPay ? null : () => _customPay(v),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -649,6 +681,11 @@ class _HomePageState extends State<HomePage> {
                     onPressed: () => _startEdit(v),
                     child: const Text('Edit'),
                   ),
+                  if (!v.paid && _p.hasPrice && _p.customPay)
+                    OutlinedButton(
+                      onPressed: () => _customPay(v),
+                      child: const Text('Custom ₱'),
+                    ),
                   if (!v.paid)
                     FilledButton(
                       onPressed: () => _pay(v),
