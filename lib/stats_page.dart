@@ -115,7 +115,7 @@ class _StatsPageState extends State<StatsPage> {
     final days = _v.map((v) => v.day).toSet().length;
     final earned = _v.fold<double>(0, (a, v) => a + v.amount);
     final un = _v.where(_unpaid).toList();
-    final unMoney = un.fold<double>(0, (a, v) => a + _p.priceFor(v.vtype));
+    final unMoney = un.fold<double>(0, (a, v) => a + v.due);
     final scans = List.filled(24, 0.0);
     final pays = List.filled(24, 0.0);
     for (final v in _v) {
@@ -180,6 +180,15 @@ class _StatsPageState extends State<StatsPage> {
                         const Divider(),
                         _big('Expenses', _money(cost.total),
                             color: Colors.orange.shade800),
+                        for (final e in cost.items)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Row(children: [
+                              Expanded(child: Text(e.key)),
+                              Text(_money(e.value)),
+                            ]),
+                          ),
+                        if (cost.items.isNotEmpty) const SizedBox(height: 8),
                         _big('Net', _money(earned - cost.total),
                             color: earned - cost.total >= 0
                                 ? Colors.green.shade700

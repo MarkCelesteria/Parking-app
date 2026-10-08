@@ -117,30 +117,138 @@ class VehicleIcon extends StatelessWidget {
   }
 }
 
-/// Small "Unpaid +x" note for earlier unpaid visits of the same plate.
+String _peso(double x) => '₱${x.toStringAsFixed(0)}';
+
+/// Tappable "Unpaid +x" note; opens the list of earlier unpaid days.
 class UnpaidBadge extends StatelessWidget {
   final Visit visit;
   final Profile profile;
-  const UnpaidBadge({super.key, required this.visit, required this.profile});
+  final void Function(Visit)? onChanged;
+  const UnpaidBadge(
+      {super.key, required this.visit, required this.profile, this.onChanged});
 
   @override
   Widget build(BuildContext context) {
     final n = visit.owed;
     if (n <= 0) return const SizedBox.shrink();
-    final total = n * profile.priceFor(visit.vtype);
     final unit = profile.mode == PayMode.day
         ? (n == 1 ? 'day' : 'days')
         : (n == 1 ? 'visit' : 'visits');
-    final money = total > 0 ? ' · ₱${total.toStringAsFixed(0)}' : '';
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(
-        'Unpaid +$n $unit$money',
-        style: TextStyle(
-            color: Colors.red.shade900,
-            fontWeight: FontWeight.bold,
-            fontSize: 13),
+    final money = visit.owedAmt > 0 ? ' · ${_peso(visit.owedAmt)}' : '';
+    return InkWell(
+      onTap: onChanged == null
+          ? null
+          : () => showDialog(
+                context: context,
+                builder: (_) =>
+                    UnpaidDialog(visit: visit, onChanged: onChanged!),
+              ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(
+          'Unpaid +$n $unit$money',
+          style: TextStyle(
+              color: Colors.red.shade900,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              decoration: TextDecoration.underline),
+        ),
       ),
+    );
+  }
+}
+
+class UnpaidDialog extends StatefulWidget {
+  final Visit visit;
+  final void Function(Visit) onChanged;
+  const UnpaidDialog({super.key, required this.visit, required this.onChanged});
+
+  @override
+  State<UnpaidDialog> createState() => _UnpaidDialogState();
+}
+
+class _UnpaidDialogState extends State<UnpaidDialog> {
+  late Visit _v = widget.visit;
+  List<Visit> _rows = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final r = await AppDb.instance.unpaidEarlier(_v);
+    if (mounted) setState(() => _rows = r);
+  }
+
+  Future<void> _payOne(Visit row) async {
+    final nv = await AppDb.instance.payOne(_v, row.id);
+    widget.onChanged(nv);
+    if (nv.owed <= 0) {
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    _v = nv;
+    await _load();
+  }
+
+  Future<void> _payAll() async {
+    final nv = await AppDb.instance.payDebts(_v);
+    widget.onChanged(nv);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const rowH = 48.0;
+    final listed = _rows.fold<double>(0, (a, r) => a + r.due);
+    final hidden = _v.owed - _rows.length;
+    final hiddenMoney = _v.owedAmt - listed;
+    return AlertDialog(
+      title: Text('Unpaid · ${_v.plate}'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: rowH * 5),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final r in _rows)
+                    SizedBox(
+                      height: rowH,
+                      child: Row(children: [
+                        Expanded(child: Text(r.day)),
+                        if (r.due > 0) Text(_peso(r.due)),
+                        TextButton(
+                            onPressed: () => _payOne(r),
+                            child: const Text('Mark paid')),
+                      ]),
+                    ),
+                ],
+              ),
+            ),
+            if (hidden > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                    '+$hidden older (records already deleted)${hiddenMoney > 0 ? ' · ${_peso(hiddenMoney)}' : ''}'),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close')),
+        FilledButton(
+          onPressed: _payAll,
+          child: Text(_v.owedAmt > 0 ? 'Pay all · ${_peso(_v.owedAmt)}' : 'Pay all'),
+        ),
+      ],
     );
   }
 }

@@ -475,6 +475,56 @@ class AppDb {
     });
   }
 
+  /// Earlier unpaid visits of this vehicle, newest first (Unpaid dialog).
+  Future<List<Visit>> unpaidEarlier(Visit v) async {
+    final d = await _database;
+    final rows = await d.rawQuery(
+      '$_sel WHERE v.vehicle_id = (SELECT vehicle_id FROM visits WHERE id = ?) '
+      'AND v.day < ? AND v.paid_until = 0 ORDER BY v.day DESC',
+      [v.id, v.day],
+    );
+    return rows.map(Visit.fromMap).toList();
+  }
+
+  /// Pay ONE earlier unpaid visit. Its locked price is counted on [v] (today's).
+  Future<Visit> payOne(Visit v, int oldId) async {
+    final d = await _database;
+    return d.transaction<Visit>((t) async {
+      final now = _now();
+      final r = await t.query('visits',
+          columns: ['vehicle_id', 'day', 'paid_until', 'due'],
+          where: 'id = ?',
+          whereArgs: [oldId],
+          limit: 1);
+      if (r.isEmpty || (r.first['paid_until'] as int) != 0) return v;
+      final due = (r.first['due'] as num).toDouble();
+      final s = (r.first['day'] as String).split('-').map(int.parse).toList();
+      await t.update(
+        'visits',
+        {
+          'paid_at': now,
+          'paid_until': DateTime(s[0], s[1], s[2] + 1).millisecondsSinceEpoch,
+          'updated_at': now,
+          'synced': 0,
+        },
+        where: 'id = ?',
+        whereArgs: [oldId],
+      );
+      final cur = await t.query('visits',
+          columns: ['amount'], where: 'id = ?', whereArgs: [v.id], limit: 1);
+      final amount = (cur.first['amount'] as num).toDouble() + due;
+      await t.update('visits',
+          {'amount': amount, 'updated_at': now, 'synced': 0},
+          where: 'id = ?', whereArgs: [v.id]);
+      await _owe(t, r.first['vehicle_id'] as int, -1, -due);
+      return v.copyWith(
+        amount: amount,
+        owed: v.owed > 0 ? v.owed - 1 : 0,
+        owedAmt: v.owedAmt > due ? v.owedAmt - due : 0,
+      );
+    });
+  }
+
   /// Type and color live on the vehicle, so the change applies to every day.
   /// An unpaid visit of TODAY is re-priced for the new type; earlier days keep
   /// the price they were locked at.

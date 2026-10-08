@@ -38,7 +38,9 @@ class Expense {
 
 class CostResult {
   final double fixed, percent, breakEven, fixedPerDay;
-  const CostResult(this.fixed, this.percent, this.breakEven, this.fixedPerDay);
+  final List<MapEntry<String, double>> items; // name -> pesos this months
+  const CostResult(this.fixed, this.percent, this.breakEven, this.fixedPerDay,
+      this.items);
   double get total => fixed + percent;
 }
 
@@ -59,11 +61,14 @@ CostResult monthCosts(
   final today = DateTime.utc(now.year, now.month, now.day);
   if (last.isAfter(today)) last = today;
   var fixed = 0.0, pct = 0.0;
+  final items = <MapEntry<String, double>>[];
+  final pctItems = <Expense>[];
   for (final e in ex) {
     var from = _d(e.start);
     if (from.isAfter(last)) continue;
     if (e.percent) {
       pct += e.value / 100;
+      pctItems.add(e);
       continue;
     }
     if (from.isBefore(first)) from = first;
@@ -74,9 +79,14 @@ CostResult monthCosts(
       _ => e.value / (e.n * dim),
     };
     fixed += perDay * days;
+    items.add(MapEntry(e.name, perDay * days));
   }
-  final percent = (afterFixed ? math.max(0, revenue - fixed) : revenue) * pct;
+  final base = afterFixed ? math.max(0.0, revenue - fixed) : revenue;
+  final percent = base * pct;
+  for (final e in pctItems) {
+    items.add(MapEntry(e.name, base * e.value / 100));
+  }
   final elapsed = math.max(1, last.difference(first).inDays + 1);
   final be = (afterFixed || pct >= 1) ? fixed : fixed / (1 - pct);
-  return CostResult(fixed, percent, be, fixed / elapsed);
+  return CostResult(fixed, percent, be, fixed / elapsed, items);
 }
