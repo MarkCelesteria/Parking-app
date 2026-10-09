@@ -107,6 +107,10 @@ class LicenseService {
 
   static Future<bool> valid() async => (await status()).ok;
 
+  /// Test only: removes the saved license.
+  static Future<void> remove() async =>
+      (await SharedPreferences.getInstance()).remove('license');
+
   /// Saves a pasted license. Returns an error message, or null if it worked.
   static Future<String?> import(String code) async {
     final c = code.replaceAll(RegExp(r'\s'), '');

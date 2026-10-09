@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 
 import 'license.dart';
 
@@ -111,6 +112,22 @@ class _LicensePageState extends State<LicensePage> {
               ),
               const SizedBox(width: 12),
               FilledButton(onPressed: _import, child: const Text('Import')),
+              if (kDebugMode) ...[
+                const SizedBox(width: 12),
+                TextButton(
+                  onPressed: () async {
+                    await LicenseService.remove();
+                    await _load();
+                    if (mounted) {
+                      setState(() {
+                        _err = null;
+                        _saved = false;
+                      });
+                    }
+                  },
+                  child: const Text('Remove (test)'),
+                ),
+              ],
             ],
           ),
           if (_err != null)

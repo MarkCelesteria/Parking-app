@@ -182,6 +182,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late bool _hap = widget.initial?.haptic ?? true;
   late bool _cp = widget.initial?.customPay ?? false;
   late bool _adv = widget.initial?.advance ?? false;
+  late bool _xp = widget.initial?.extraPay ?? false;
   int get _keepM => widget.initial?.keepMonths ?? 1;
   late final _keep = TextEditingController(
       text: '${_keepM % 12 == 0 ? _keepM ~/ 12 : _keepM}');
@@ -318,6 +319,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         haptic: _hap,
         customPay: _cp,
         advance: _adv,
+        extraPay: _xp,
         keepMonths: (int.tryParse(_keep.text.trim()) ?? 1).clamp(1, 999).toInt() *
             (_keepUnit == 'years' ? 12 : 1),
       ),
@@ -424,6 +426,13 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     const Text('Shows a "Custom ₱" button to set the amount'),
                 value: _cp,
                 onChanged: (v) => setState(() => _cp = v),
+              ),
+              SwitchListTile(
+                title: const Text('Extra payment'),
+                subtitle: const Text(
+                    'Shows an "Extra ₱" button to add money, even if paid'),
+                value: _xp,
+                onChanged: (v) => setState(() => _xp = v),
               ),
               SwitchListTile(
                 title: const Text('Vibrate on scan'),

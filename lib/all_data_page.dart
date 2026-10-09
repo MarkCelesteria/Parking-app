@@ -91,7 +91,43 @@ class _AllDataPageState extends State<AllDataPage> {
   }
 
   Future<void> _pay(Visit v) async {
-    await AppDb.instance.pay(v);
+    double? price;
+    if (_p.customPay && _p.hasPrice) {
+      final c = TextEditingController();
+      final t = await showDialog<String>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Custom price · ${v.plate}'),
+          content: TextField(
+            controller: c,
+            autofocus: true,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+                labelText: 'Custom amount ₱ (0 = free)',
+                hintText:
+                    'Empty = ₱${_p.priceFor(v.vtype).toStringAsFixed(0)}'),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final s = c.text.trim();
+                if (s.isEmpty || double.tryParse(s) != null) {
+                  Navigator.pop(d, s);
+                }
+              },
+              child: const Text('Mark paid'),
+            ),
+          ],
+        ),
+      );
+      if (t == null) return;
+      if (t.isNotEmpty) price = double.parse(t);
+    }
+    await AppDb.instance.pay(v, price: price);
     await _load();
   }
 

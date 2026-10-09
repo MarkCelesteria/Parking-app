@@ -10,6 +10,7 @@ import 'all_data_page.dart';
 import 'db.dart';
 import 'join_page.dart';
 import 'license_page.dart';
+import 'license.dart';
 import 'mode.dart';
 import 'plate.dart';
 import 'profile.dart';
@@ -51,46 +52,95 @@ class ParkingApp extends StatelessWidget {
   }
 }
 
-class ModePage extends StatelessWidget {
+class ModePage extends StatefulWidget {
   const ModePage({super.key});
 
-  Widget _card(BuildContext context,
+  @override
+  State<ModePage> createState() => _ModePageState();
+}
+
+class _ModePageState extends State<ModePage> {
+  LicenseStatus? _st;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final s = await LicenseService.status();
+    if (mounted) setState(() => _st = s);
+  }
+
+  Widget _badge(String t, Color bg, Color fg) => Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        decoration:
+            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+        child: Text(t,
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.bold, color: fg)),
+      );
+
+  Widget? _hostBadge() {
+    final s = _st;
+    if (s == null) return null;
+    if (!s.ok) {
+      return _badge(s.text == 'Not licensed' ? 'License required' : s.text,
+          Colors.red.shade100, Colors.red.shade900);
+    }
+    final m = RegExp(r'\((\d+) day').firstMatch(s.text);
+    if (m != null) {
+      return _badge('Trial: ${m[1]} day${m[1] == '1' ? '' : 's'} left',
+          Colors.amber.shade200, Colors.black87);
+    }
+    return _badge('Licensed', Colors.green.shade100, Colors.green.shade900);
+  }
+
+  Widget _card(
       {required IconData icon,
       required String title,
       required String sub,
       required Color color,
-      required VoidCallback onTap}) {
+      Widget? badge,
+      VoidCallback? onTap}) {
     return Card(
       elevation: 0,
-      color: color,
+      color: onTap == null ? Theme.of(context).colorScheme.surfaceVariant : color,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: Colors.white.withOpacity(0.7),
-                child: Icon(icon, size: 30),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: const TextStyle(
-                            fontSize: 22, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 2),
-                    Text(sub),
-                  ],
+        child: Opacity(
+          opacity: onTap == null ? 0.6 : 1,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: Colors.white.withOpacity(0.7),
+                  child: Icon(onTap == null ? Icons.lock_outline : icon,
+                      size: 30),
                 ),
-              ),
-              const Icon(Icons.chevron_right),
-            ],
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: const TextStyle(
+                              fontSize: 22, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 2),
+                      Text(sub),
+                      if (badge != null) badge,
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
           ),
         ),
       ),
@@ -100,6 +150,7 @@ class ModePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final licensed = _st?.ok ?? false;
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -124,24 +175,27 @@ class ModePage extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const Text('Scan it. Track it. Collect it.'),
+                    const Text('Scan. Track. Collect.'),
                     const SizedBox(height: 32),
                     _card(
-                      context,
                       icon: Icons.qr_code_scanner,
                       title: 'Host',
-                      sub: 'Main phone: scan, collect, view data',
+                      sub: licensed
+                          ? 'Main phone: scan, collect, view data'
+                          : 'Needs a license first',
                       color: cs.primaryContainer,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) =>
-                                const ProfilePage(onOpen: openHome)),
-                      ),
+                      badge: _hostBadge(),
+                      onTap: licensed
+                          ? () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) =>
+                                        const ProfilePage(onOpen: openHome)),
+                              ).then((_) => _load())
+                          : null,
                     ),
                     const SizedBox(height: 12),
                     _card(
-                      context,
                       icon: Icons.bluetooth_searching,
                       title: 'Join',
                       sub: 'Helper phone: sync with a Host',
@@ -166,7 +220,7 @@ class ModePage extends StatelessWidget {
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const LicensePage()),
-                ),
+                ).then((_) => _load()),
                 icon: const Icon(Icons.vpn_key, size: 18),
                 label: const Text('License'),
               ),
@@ -361,10 +415,13 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
+  Future<void> _payTap(Visit v) =>
+    _p.customPay && _p.hasPrice ? _customPay(v) : _pay(v);
+
   Future<void> _customPay(Visit v) async {
     _holdUntil = DateTime.now().add(const Duration(minutes: 2)); // camera waits
     final c =
-        TextEditingController(text: _p.priceFor(v.vtype).toStringAsFixed(0));
+        TextEditingController();
     final price = await showDialog<double>(
       context: context,
       builder: (d) => AlertDialog(
@@ -373,14 +430,16 @@ class _HomePageState extends State<HomePage> {
           controller: c,
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Amount ₱ (0 = free)'),
+          decoration: InputDecoration(labelText: 'Custom amount ₱ (0 = free)', 
+          hintText: 'Empty = ₱${_p.priceFor(v.vtype).toStringAsFixed(0)}'),
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
           FilledButton(
             onPressed: () {
-              final x = double.tryParse(c.text.trim());
+              final t = c.text.trim(); 
+              final x = t.isEmpty ? _p.priceFor(v.vtype) : double.tryParse(t);
               if (x != null && x >= 0) Navigator.pop(d, x);
             },
             child: const Text('Mark paid'),
@@ -390,6 +449,121 @@ class _HomePageState extends State<HomePage> {
     );
     _hold();
     if (price != null) await _pay(v, price: price);
+  }
+
+  Future<void> _extra(Visit v) async {
+    _holdUntil = DateTime.now().add(const Duration(minutes: 2));
+    final c = TextEditingController();
+    final x = await showDialog<double>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Extra payment · ${v.plate}'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Amount ₱'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final n = double.tryParse(c.text.trim());
+              if (n != null && n > 0) Navigator.pop(d, n);
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    _hold();
+    if (x == null) return;
+    await _applyVisit(await AppDb.instance.addExtra(v, x));
+  }
+
+  Future<void> _editDialog(Visit v) async {
+    _holdUntil = DateTime.now().add(const Duration(minutes: 2));
+    final plate = TextEditingController(text: v.plate);
+    final amt = TextEditingController(
+        text: v.amount == 0 ? '' : v.amount.toStringAsFixed(v.amount == v.amount.roundToDouble() ? 0 : 2));
+    var paid = v.paid;
+    var type = v.vtype;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) => AlertDialog(
+          title: const Text('Edit record'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: plate,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Plate'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: type,
+                  decoration: const InputDecoration(labelText: 'Vehicle type'),
+                  items: [
+                    for (final e in kVehicleTypes.entries)
+                      DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  ],
+                  onChanged: (x) => set(() => type = x ?? type),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Paid'),
+                  value: paid,
+                  onChanged: (x) => set(() => paid = x),
+                ),
+                if (_p.hasPrice && paid)
+                  TextField(
+                    controller: amt,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                        labelText: 'Amount paid ₱',
+                        hintText: v.paid
+                            ? null
+                            : 'Empty = ₱${_p.priceFor(type).toStringAsFixed(0)}'),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(d, true),
+                child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    _hold();
+    if (ok != true) return;
+    final np = normalizePlate(plate.text);
+    if (np.length < 4) {
+      _toast('Enter a valid plate number');
+      return;
+    }
+    var cur = v;
+    if (np != v.plate) cur = await AppDb.instance.updatePlate(cur, np);
+    if (type != cur.vtype) cur = await AppDb.instance.setVtype(cur, type);
+    final t = amt.text.trim();
+    final a = t.isEmpty
+        ? (paid && !cur.paid ? _p.priceFor(type) : cur.amount)
+        : (double.tryParse(t) ?? cur.amount);
+    cur = await AppDb.instance.editPay(cur, paid, a);
+    await _refresh();
+    if (!mounted) return;
+    final fresh = _today.where((x) => x.id == cur.id);
+    setState(() => _last =
+        ScanOutcome(fresh.isEmpty ? cur : fresh.first, isNew: false));
   }
 
   Future<void> _applyVisit(Visit nv) async {
@@ -638,14 +812,14 @@ class _HomePageState extends State<HomePage> {
       leading: _p.color ? colorDot(v.color) : null,
       title: Text(v.plate),
       subtitle: info.isEmpty ? null : Text(info),
-      onLongPress: v.paid || !_p.hasPrice || !_p.customPay ? null : () => _customPay(v),
+      onLongPress: v.paid && _p.extraPay && _p.hasPrice ? () => _extra(v) : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           v.paid
               ? const Chip(label: Text('PAID'))
               : TextButton(
-                  onPressed: () => _pay(v),
+                  onPressed: () => _payTap(v),
                   child: Text(payLabel(_p, v.vtype)),
                 ),
           if (AppDb.instance.canDelete(v))
@@ -774,17 +948,17 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   if (AppDb.instance.canDelete(v))
                   OutlinedButton(
-                    onPressed: () => _startEdit(v),
+                    onPressed: () => _editDialog(v),
                     child: const Text('Edit'),
                   ),
-                  if (!v.paid && _p.hasPrice && _p.customPay)
+                  if (v.paid && _p.extraPay && _p.hasPrice)
                     OutlinedButton(
-                      onPressed: () => _customPay(v),
-                      child: const Text('Custom ₱'),
+                      onPressed: () => _extra(v),
+                      child: const Text('Extra ₱'),
                     ),
                   if (!v.paid)
                     FilledButton(
-                      onPressed: () => _pay(v),
+                      onPressed: () => _payTap(v),
                       child: Text(payLabel(_p, v.vtype)),
                     ),
                   if (AppDb.instance.canDelete(v))

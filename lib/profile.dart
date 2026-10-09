@@ -28,6 +28,7 @@ class Profile {
   final bool haptic;
   final bool customPay;
   final bool advance;
+  final bool extraPay;
   final List<Expense> expenses;
   final int keepMonths; // months of data kept
 
@@ -49,6 +50,7 @@ class Profile {
     this.haptic = true,
     this.customPay = false,
     this.advance = false,
+    this.extraPay = false,
     this.keepMonths = 1,
   });
 
@@ -116,6 +118,7 @@ class Profile {
         'haptic': haptic,
         'customPay': customPay,
         'advance': advance,
+        'extraPay': extraPay,
         'keepMonths': keepMonths,
         'expenses': expenses.map((e) => e.toJson()).toList(),
       };
@@ -146,6 +149,7 @@ class Profile {
         haptic: (j['haptic'] as bool?) ?? true,
         customPay: (j['customPay'] as bool?) ?? false,
         advance: (j['advance'] as bool?) ?? false,
+        extraPay: (j['extraPay'] as bool?) ?? false,
         keepMonths: (j['keepMonths'] as int?) ?? 1,
         expenses: [
           for (final e in ((j['expenses'] as List?) ?? []))

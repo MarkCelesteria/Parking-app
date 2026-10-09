@@ -633,6 +633,51 @@ class AppDb {
     return v.copyWith(vtype: t, due: due);
   }
 
+  Future<Visit> addExtra(Visit v, double x) async {
+    final d = await _database;
+    final amount = v.amount + x;
+    await d.update(
+      'visits',
+      {'amount': amount, 'updated_at': _now(), 'synced': 0},
+      where: 'id = ?',
+      whereArgs: [v.id],
+    );
+    return v.copyWith(amount: amount);
+  }
+
+    /// Edit dialog: set paid / unpaid and the amount paid.
+  Future<Visit> editPay(Visit v, bool paid, double amount) async {
+    final d = await _database;
+    var cur = v;
+    final unpay = !paid && v.paid;
+    if (paid && !v.paid) cur = await pay(v, price: 0);
+    if (unpay) {
+      final b = await d.query('visits',
+          columns: ['vehicle_id', 'due'],
+          where: 'id = ?',
+          whereArgs: [v.id],
+          limit: 1);
+      if (b.isNotEmpty) {
+        await _owe(d, b.first['vehicle_id'] as int, 1,
+            (b.first['due'] as num).toDouble());
+      }
+    }
+    final a = paid ? amount : 0.0;
+    await d.update(
+      'visits',
+      {
+        if (unpay) 'paid_at': null,
+        if (unpay) 'paid_until': 0,
+        'amount': a,
+        'updated_at': _now(),
+        'synced': 0,
+      },
+      where: 'id = ?',
+      whereArgs: [v.id],
+    );
+    return cur.copyWith(amount: a, paidUntil: unpay ? 0 : null);
+  }
+
   Future<Visit> setColor(Visit v, String color) async {
     final d = await _database;
     await d.update(
