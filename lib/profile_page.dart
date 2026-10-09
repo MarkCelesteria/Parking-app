@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide LicensePage;
 import 'package:flutter/services.dart';
 
 import 'db.dart';
+import 'license.dart';
+import 'license_page.dart';
 import 'mode.dart';
 import 'expense.dart';
 import 'plate.dart';
@@ -23,6 +25,24 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _load();
+    _gate();
+  }
+
+  /// No valid license: go straight to the License screen, then continue here.
+  Future<void> _gate() async {
+    if (await LicenseService.valid() || !mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LicensePage(
+          onValid: (c) => Navigator.pushReplacement(
+            c,
+            MaterialPageRoute(
+                builder: (_) => ProfilePage(onOpen: widget.onOpen)),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -35,7 +55,20 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _open(Profile p) async {
     await ModeStore.saveSlot(p.slot);
     await AppDb.instance.use(p);
-    if (mounted) widget.onOpen(context, p);
+    if (!mounted) return;
+    if (await LicenseService.valid()) {
+      if (mounted) widget.onOpen(context, p);
+    } else if (mounted) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => LicensePage(onValid: (c) {
+            Navigator.pop(c);
+            if (mounted) widget.onOpen(context, p);
+          }),
+        ),
+      );
+    }
   }
 
   Future<void> _edit(int slot, Profile? cur) async {

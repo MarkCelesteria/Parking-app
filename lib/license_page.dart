@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'license.dart';
+
+/// Shows this phone's Device ID and license status, and imports a license code.
+/// [onValid] runs after a successful import (used to continue into Host).
+class LicensePage extends StatefulWidget {
+  final void Function(BuildContext)? onValid;
+  const LicensePage({super.key, this.onValid});
+
+  @override
+  State<LicensePage> createState() => _LicensePageState();
+}
+
+class _LicensePageState extends State<LicensePage> {
+  final _code = TextEditingController();
+  String _id = '';
+  LicenseStatus? _st;
+  String? _err;
+  bool _saved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final id = await LicenseService.deviceId();
+    final st = await LicenseService.status();
+    if (mounted) {
+      setState(() {
+        _id = id;
+        _st = st;
+      });
+    }
+  }
+
+  Future<void> _paste() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    if (d?.text != null && mounted) setState(() => _code.text = d!.text!);
+  }
+
+  Future<void> _import() async {
+    final err = await LicenseService.import(_code.text);
+    await _load();
+    if (!mounted) return;
+    setState(() {
+      _err = err;
+      _saved = err == null;
+    });
+    if (err == null && (_st?.ok ?? false)) {
+      _code.clear();
+      widget.onValid?.call(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = _st;
+    return Scaffold(
+      appBar: AppBar(title: const Text('License')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: ListTile(
+              leading: Icon(
+                st?.ok == true ? Icons.verified : Icons.lock_outline,
+                color: st?.ok == true ? Colors.green.shade700 : Colors.red.shade700,
+              ),
+              title: Text(st?.text ?? '...'),
+              subtitle: const Text('Host needs a license. Join works without one.'),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Your Device ID (send this to get a license)'),
+          Row(
+            children: [
+              Expanded(
+                child: SelectableText(
+                  _id,
+                  style: const TextStyle(
+                      fontSize: 26, fontWeight: FontWeight.bold, letterSpacing: 2),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.copy),
+                tooltip: 'Copy',
+                onPressed: () => Clipboard.setData(ClipboardData(text: _id)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _code,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'License code',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: _paste,
+                icon: const Icon(Icons.paste),
+                label: const Text('Paste'),
+              ),
+              const SizedBox(width: 12),
+              FilledButton(onPressed: _import, child: const Text('Import')),
+            ],
+          ),
+          if (_err != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(_err!, style: TextStyle(color: Colors.red.shade700)),
+            ),
+          if (_saved && _err == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text('License saved.'),
+            ),
+        ],
+      ),
+    );
+  }
+}

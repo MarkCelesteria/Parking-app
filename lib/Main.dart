@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide LicensePage;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:vibration/vibration.dart';
@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'all_data_page.dart';
 import 'db.dart';
 import 'join_page.dart';
+import 'license_page.dart';
 import 'mode.dart';
 import 'plate.dart';
 import 'profile.dart';
@@ -43,7 +44,7 @@ class ParkingApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Parking',
+      title: 'ParkIT',
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       home: const ModePage(),
     );
@@ -53,34 +54,129 @@ class ParkingApp extends StatelessWidget {
 class ModePage extends StatelessWidget {
   const ModePage({super.key});
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Parking')),
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+  Widget _card(BuildContext context,
+      {required IconData icon,
+      required String title,
+      required String sub,
+      required Color color,
+      required VoidCallback onTap}) {
+    return Card(
+      elevation: 0,
+      color: color,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(
             children: [
-              FilledButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const ProfilePage(onOpen: openHome)),
-                ),
-                child: const Text('Host'),
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: Colors.white.withOpacity(0.7),
+                child: Icon(icon, size: 30),
               ),
-              const SizedBox(height: 16),
-              OutlinedButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const JoinPage(onOpen: openJoinHome)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                            fontSize: 22, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 2),
+                    Text(sub),
+                  ],
                 ),
-                child: const Text('Join'),
               ),
+              const Icon(Icons.chevron_right),
             ],
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.local_parking, size: 72, color: cs.primary),
+                    const SizedBox(height: 8),
+                    Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                            fontSize: 38, fontWeight: FontWeight.bold),
+                        children: [
+                          const TextSpan(text: 'Park'),
+                          TextSpan(
+                              text: 'IT',
+                              style: TextStyle(color: Colors.amber.shade700)),
+                        ],
+                      ),
+                    ),
+                    const Text('Scan it. Track it. Collect it.'),
+                    const SizedBox(height: 32),
+                    _card(
+                      context,
+                      icon: Icons.qr_code_scanner,
+                      title: 'Host',
+                      sub: 'Main phone: scan, collect, view data',
+                      color: cs.primaryContainer,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                const ProfilePage(onOpen: openHome)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _card(
+                      context,
+                      icon: Icons.bluetooth_searching,
+                      title: 'Join',
+                      sub: 'Helper phone: sync with a Host',
+                      color: cs.secondaryContainer,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                const JoinPage(onOpen: openJoinHome)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.amber,
+                  foregroundColor: Colors.black87,
+                ),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LicensePage()),
+                ),
+                icon: const Icon(Icons.vpn_key, size: 18),
+                label: const Text('License'),
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class HomePage extends StatefulWidget {
@@ -420,7 +516,7 @@ class _HomePageState extends State<HomePage> {
             valueListenable: SyncService.instance.hostOn,
             builder: (_, on, __) => IconButton(
               icon: Icon(isHost
-                  ? (on ? Icons.bluetooth_connected : Icons.bluetooth_searching)
+                  ? (on ? Icons.bluetooth_connected : Icons.bluetooth_disabled)
                   : Icons.sync),
               tooltip: isHost ? 'Sync' : 'Sync now',
               onPressed: isHost ? _openSync : _syncNow,

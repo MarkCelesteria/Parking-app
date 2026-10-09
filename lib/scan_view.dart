@@ -166,8 +166,8 @@ class _ScanViewState extends State<ScanView> {
           if (!sameCar) widget.onPlate(plate);
         }
       }
-    } catch (_) {
-      // ignore a bad frame
+    } catch (e) {
+      if (mounted) setState(() => _msg = 'Scan error: $e');
     } finally {
       _busy = false;
     }
