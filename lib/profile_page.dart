@@ -502,14 +502,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               SwitchListTile(
                 title: const Text('Custom price on payment'),
                 subtitle:
-                    const Text('Shows a "Custom ₱" button to set the amount'),
+                    const Text('Adds a "Custom ₱" button to set the amount'),
                 value: _cp,
                 onChanged: (v) => setState(() => _cp = v),
               ),
               SwitchListTile(
                 title: const Text('Extra payment'),
                 subtitle: const Text(
-                    'Shows an "Extra ₱" button to add money, even if paid'),
+                    'Shows an "Extra ₱" button to add money after they paid'),
                 value: _xp,
                 onChanged: (v) => setState(() => _xp = v),
               ),

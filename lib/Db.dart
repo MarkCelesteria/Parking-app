@@ -180,6 +180,7 @@ class AppDb {
             where: 'last_scan < ? AND advance = 0', whereArgs: [cutMs]);
         await t.delete('subs', where: 'until < ?', whereArgs: [cutMs]);
         await t.delete('sub_sales', where: 'day < ?', whereArgs: [cutDay]);
+        await t.delete('adv_sales', where: 'day < ?', whereArgs: [cutDay]);
       });
     }
     await sp.setString(key, ym);
@@ -248,11 +249,20 @@ class AppDb {
     )
   ''';
 
+  static const _advSql = '''
+    CREATE TABLE IF NOT EXISTS adv_sales (
+      id     INTEGER PRIMARY KEY AUTOINCREMENT,
+      plate  TEXT NOT NULL,
+      day    TEXT NOT NULL,
+      amount REAL NOT NULL
+    )
+  ''';
+
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 7,
+      version: 8,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -286,6 +296,7 @@ class AppDb {
         }
         if (oldV < 4) await _backfillOwed(d);
         if (oldV < 7) await d.execute(_salesSql);
+        if (oldV < 8) await d.execute(_advSql);
         if (oldV >= 3 && oldV < 6) {
           await d.execute(
               'ALTER TABLE vehicles ADD COLUMN advance REAL NOT NULL DEFAULT 0');
@@ -299,6 +310,7 @@ class AppDb {
         await d.execute(_vehiclesSql);
         await d.execute(_visitsSql('visits'));
         await d.execute(_salesSql);
+        await d.execute(_advSql);
         await d.execute('CREATE INDEX idx_visits_day ON visits(day)');
         await d.execute('''
           CREATE TABLE subs (
@@ -508,6 +520,9 @@ class AppDb {
   /// Add (or remove, with a negative amount) advance payment money.
   Future<void> addAdvance(String plate, double amount) async {
     final d = await _database;
+    if (amount != 0) {
+      await d.insert('adv_sales', {'plate': plate, 'day': today(), 'amount': amount});
+    }
     await d.rawUpdate(
         'UPDATE vehicles SET advance = MAX(0, advance + ?), updated_at = ?, synced = 0 WHERE plate = ?',
         [amount, _now(), plate]);
@@ -1150,6 +1165,17 @@ class AppDb {
     final d = await _database;
     final rows = await d.rawQuery(
         'SELECT day, SUM(amount) AS s FROM sub_sales WHERE day LIKE ? GROUP BY day',
+        ['$ym-%']);
+    return {
+      for (final r in rows) r['day'] as String: (r['s'] as num).toDouble(),
+    };
+  }
+
+  /// Net advance money per day of month [ym]: top-ups minus balance used/cleared.
+  Future<Map<String, double>> advInMonth(String ym) async {
+    final d = await _database;
+    final rows = await d.rawQuery(
+        'SELECT day, SUM(amount) AS s FROM adv_sales WHERE day LIKE ? GROUP BY day',
         ['$ym-%']);
     return {
       for (final r in rows) r['day'] as String: (r['s'] as num).toDouble(),

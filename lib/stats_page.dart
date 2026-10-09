@@ -20,7 +20,8 @@ class _StatsPageState extends State<StatsPage> {
   String? _month;
   int? _sel;
   Map<String, double> _sales = {};
-  double _dSales = 0;
+  double _dSales = 0, _dAdv = 0;
+  Map<String, double> _adv = {};
   List<Visit> _dv = [];
 
   Profile get _p => widget.profile;
@@ -40,6 +41,7 @@ class _StatsPageState extends State<StatsPage> {
     _dSales = (await AppDb.instance
             .subSalesInMonth(widget.day.substring(0, 7)))[widget.day] ??
         0;
+    _dAdv = (await AppDb.instance.advInMonth(want))[widget.day] ?? 0;
     _month = names.contains(want)
         ? want
         : (names.isEmpty ? null : names.first);
@@ -53,7 +55,10 @@ class _StatsPageState extends State<StatsPage> {
     final s = _month == null
         ? <String, double>{}
         : await AppDb.instance.subSalesInMonth(_month!);
-    if (mounted) setState(() { _v = v; _sales = s; _sel = null; });
+    final a = _month == null
+        ? <String, double>{}
+        : await AppDb.instance.advInMonth(_month!);
+    if (mounted) setState(() { _v = v; _sales = s; _adv = a; _sel = null; });
   }
 
   String _money(num x) => '₱${x.toStringAsFixed(0)}';
@@ -120,6 +125,51 @@ class _StatsPageState extends State<StatsPage> {
       );
 
   String _fmt(double x) => x >= 10 ? x.toStringAsFixed(0) : x.toStringAsFixed(1);
+
+  /// Earned split: one row per vehicle type "Car (12)", plus subscriptions.
+  /// [perDay] > 0 also shows the average per active day (month card).
+  Widget _split(List<Visit> vs, double subs, double adv, {int perDay = 0}) {
+    final by = <String, double>{};
+    final cnt = <String, int>{};
+    for (final v in vs) {
+      cnt[v.vtype] = (cnt[v.vtype] ?? 0) + 1;
+      if (v.amount > 0) by[v.vtype] = (by[v.vtype] ?? 0) + v.amount;
+    }
+    // (label, avg per day, money)
+    final rows = [
+      for (final k in cnt.keys)
+        (
+          '${kVehicleTypes[k] ?? k} (${cnt[k]})',
+          perDay > 0 ? '${_fmt(cnt[k]! / perDay)}/day' : '',
+          by[k] ?? 0.0,
+        ),
+      if (subs > 0) ('Subscriptions', '', subs),
+      if (adv != 0) ('Advance', '', adv),
+    ];
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        children: [
+          for (final e in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(children: [
+                Expanded(child: Text(e.$1)),
+                if (e.$2.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Text(e.$2,
+                        style: const TextStyle(
+                            fontSize: 12, color: Colors.black54)),
+                  ),
+                Text(_money(e.$3)),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _hist(List<double> c) {
     final mx = c.fold<double>(0, (a, b) => a > b ? a : b);
@@ -193,7 +243,8 @@ class _StatsPageState extends State<StatsPage> {
   Widget build(BuildContext context) {
     final days = _v.map((v) => v.day).toSet().length;
     final sales = _sales.values.fold<double>(0, (a, b) => a + b);
-    final earned = _v.fold<double>(0, (a, v) => a + v.amount) + sales;
+    final advTotal = _adv.values.fold<double>(0, (a, b) => a + b);
+    final earned = _v.fold<double>(0, (a, v) => a + v.amount) + sales + advTotal;
     final un = _v.where(_unpaid).toList();
     final unMoney = un.fold<double>(0, (a, v) => a + v.due);
     final scans = List.filled(24, 0.0);
@@ -219,7 +270,8 @@ class _StatsPageState extends State<StatsPage> {
                 int.parse(_month!.substring(5, 7)) + 1, 0)
             .day;
     final daily = List<double>.filled(dim, 0);
-    final dEarned = _dv.fold<double>(0, (a, v) => a + v.amount) + _dSales;
+    final dEarned =
+        _dv.fold<double>(0, (a, v) => a + v.amount) + _dSales + _dAdv;
     final dUn = _dv.where(_unpaid).toList();
     final dUnMoney = dUn.fold<double>(0, (a, v) => a + v.due);
     final dCost = _p.revenue ? _dayCost(widget.day, dEarned) : null;
@@ -227,7 +279,7 @@ class _StatsPageState extends State<StatsPage> {
       final d = int.parse(v.day.substring(8, 10)) - 1;
       if (d >= 0 && d < dim) daily[d] += v.amount;
     }
-    for (final e in _sales.entries) {
+    for (final e in [..._sales.entries, ..._adv.entries]) {
       final d = int.parse(e.key.substring(8, 10)) - 1;
       if (d >= 0 && d < dim) daily[d] += e.value;
     }
@@ -248,6 +300,7 @@ class _StatsPageState extends State<StatsPage> {
                     children: [
                       _big('Earned', _money(dEarned),
                           color: Colors.green.shade700),
+                      _split(_dv, _dSales, _dAdv),
                       _big('Unpaid', '${dUn.length} · ${_money(dUnMoney)}',
                           color: Colors.red.shade700),
                       Text('${_dv.length} vehicles'),
@@ -305,6 +358,7 @@ class _StatsPageState extends State<StatsPage> {
                     children: [
                       _big('Earned', _money(earned),
                           color: Colors.green.shade700),
+                      _split(_v, sales, advTotal, perDay: days),
                       _big('Average per active day',
                           _money(days == 0 ? 0 : earned / days)),
                       _big('Unpaid', '${un.length} · ${_money(unMoney)}',

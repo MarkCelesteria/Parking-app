@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart' hide LicensePage;
@@ -248,7 +249,19 @@ class _HomePageState extends State<HomePage> {
 
   final _ctrl = TextEditingController();
   final _focus = FocusNode();
-  ScanOutcome? _last;
+  ScanOutcome? _lastRaw;
+  Timer? _lastTimer;
+
+  ScanOutcome? get _last => _lastRaw;
+  set _last(ScanOutcome? o) {
+    _lastTimer?.cancel();
+    _lastRaw = o;
+    if (o != null) {
+      _lastTimer = Timer(const Duration(seconds: 30), () {
+        if (mounted) setState(() => _lastRaw = null);
+      });
+    }
+  }
   List<Visit> _today = [];
   bool _camOn = false;
   bool _torch = false;
@@ -280,6 +293,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     SyncService.instance.changes.removeListener(_onSync);
+    _lastTimer?.cancel();
     SyncService.instance.askAccept = null;
     if (widget.mode == AppMode.host) {
       SyncService.instance.stopHost();
@@ -738,7 +752,7 @@ class _HomePageState extends State<HomePage> {
                     const Spacer(),
                     Switch(
                       value: _camOn,
-                      onChanged: (v) => setState(() => _camOn = v),
+                      onChanged: (v) => setState(() { _camOn = v; if (!v) _last = null; }),
                     ),
                   ],
                 ),
@@ -801,7 +815,7 @@ class _HomePageState extends State<HomePage> {
                       context,
                       MaterialPageRoute(
                           builder: (_) => AllDataPage(profile: _p)),
-                    ).then((_) => _refresh()),
+                    ).then((_) { setState(() => _last = null); _refresh(); }),
                   ),
                 ],
               ),
