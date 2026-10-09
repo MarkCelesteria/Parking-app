@@ -19,6 +19,7 @@ class _StatsPageState extends State<StatsPage> {
   List<Map<String, Object?>> _months = [];
   String? _month;
   int? _sel;
+  String? _rFrom, _rTo; // custom range (yyyy-MM-dd); null = whole month
   Map<String, double> _sales = {};
   double _dSales = 0, _dAdv = 0;
   Map<String, double> _adv = {};
@@ -48,17 +49,74 @@ class _StatsPageState extends State<StatsPage> {
     await _loadMonth();
   }
 
+  DateTime _u(String d) => DateTime.parse('${d}T00:00:00Z');
+
+  String get _label => _rFrom != null ? '$_rFrom → $_rTo' : '$_month';
+
   Future<void> _loadMonth() async {
-    final v = _month == null
-        ? <Visit>[]
-        : await AppDb.instance.visitsInMonth(_month!);
-    final s = _month == null
-        ? <String, double>{}
-        : await AppDb.instance.subSalesInMonth(_month!);
-    final a = _month == null
-        ? <String, double>{}
-        : await AppDb.instance.advInMonth(_month!);
+    var v = <Visit>[];
+    final s = <String, double>{}, a = <String, double>{};
+    if (_rFrom != null && _rTo != null) {
+      var m = DateTime(int.parse(_rFrom!.substring(0, 4)),
+          int.parse(_rFrom!.substring(5, 7)), 1);
+      final end = DateTime(int.parse(_rTo!.substring(0, 4)),
+          int.parse(_rTo!.substring(5, 7)), 1);
+      while (!m.isAfter(end)) {
+        final ym = '${m.year}-${m.month.toString().padLeft(2, '0')}';
+        v += await AppDb.instance.visitsInMonth(ym);
+        s.addAll(await AppDb.instance.subSalesInMonth(ym));
+        a.addAll(await AppDb.instance.advInMonth(ym));
+        m = DateTime(m.year, m.month + 1, 1);
+      }
+      bool ok(String d) => d.compareTo(_rFrom!) >= 0 && d.compareTo(_rTo!) <= 0;
+      v = v.where((x) => ok(x.day)).toList();
+      s.removeWhere((k, _) => !ok(k));
+      a.removeWhere((k, _) => !ok(k));
+    } else if (_month != null) {
+      v = await AppDb.instance.visitsInMonth(_month!);
+      s.addAll(await AppDb.instance.subSalesInMonth(_month!));
+      a.addAll(await AppDb.instance.advInMonth(_month!));
+    }
     if (mounted) setState(() { _v = v; _sales = s; _adv = a; _sel = null; });
+  }
+
+  Future<void> _pickRange() async {
+    final names = _months.map((r) => r['m'] as String).toList()..sort();
+    final first = names.isEmpty ? DateTime(2020) : DateTime.parse('${names.first}-01');
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: first,
+      lastDate: DateTime.now(),
+      initialDateRange: _rFrom == null
+          ? null
+          : DateTimeRange(
+              start: DateTime.parse(_rFrom!), end: DateTime.parse(_rTo!)),
+    );
+    if (r == null) return;
+    _rFrom = ymd(r.start.millisecondsSinceEpoch);
+    _rTo = ymd(r.end.millisecondsSinceEpoch);
+    await _loadMonth();
+  }
+
+  /// Expenses over a custom range: sums the per-day costs of every calendar day.
+  CostResult _rangeCost(List<double> daily) {
+    var fixed = 0.0, pct = 0.0;
+    final names = <String, double>{};
+    final start = _u(_rFrom!);
+    for (var i = 0; i < daily.length; i++) {
+      final day = start.add(Duration(days: i)).toIso8601String().substring(0, 10);
+      final c = _dayCost(day, daily[i]);
+      fixed += c.fixed;
+      pct += c.percent;
+      for (final e in c.items) {
+        names[e.key] = (names[e.key] ?? 0) + e.value;
+      }
+    }
+    final rate = _p.expenses
+        .where((e) => e.percent && e.start.compareTo(_rTo!) <= 0)
+        .fold<double>(0, (a, e) => a + e.value / 100);
+    final be = (_p.pctAfterFixed || rate >= 1) ? fixed : fixed / (1 - rate);
+    return CostResult(fixed, pct, be, fixed / daily.length, names.entries.toList());
   }
 
   String _money(num x) => '₱${x.toStringAsFixed(0)}';
@@ -201,14 +259,16 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
-  Widget _line(List<double> daily) {
+  Widget _line(List<double> daily, List<int> dom) {
     final col = Theme.of(context).colorScheme.primary;
     final n = daily.length;
     final mx = daily.fold<double>(0, (a, b) => b > a ? b : a);
     final sel = (_sel ?? daily.lastIndexWhere((e) => e > 0))
         .clamp(0, n - 1)
         .toInt();
-    final label = 'Day ${sel + 1} · ${_money(daily[sel])}';
+    final label = _rFrom != null
+        ? '${_u(_rFrom!).add(Duration(days: sel)).toIso8601String().substring(5, 10)} · ${_money(daily[sel])}'
+        : 'Day ${sel + 1} · ${_money(daily[sel])}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -231,7 +291,7 @@ class _StatsPageState extends State<StatsPage> {
               height: 190,
               width: double.infinity,
               child: CustomPaint(
-                  painter: _LinePainter(daily, col, sel, label)),
+                  painter: _LinePainter(daily, col, sel, label, dom)),
             ),
           );
         }),
@@ -261,14 +321,21 @@ class _StatsPageState extends State<StatsPage> {
         pays[h] /= days;
       }
     }
-    final cost = (_p.revenue && _month != null)
-        ? monthCosts(_p.expenses, _p.pctAfterFixed, _month!, earned)
-        : null;
+    final inRange = _rFrom != null && _rTo != null;
     final dim = _month == null
         ? 0
-        : DateTime(int.parse(_month!.substring(0, 4)),
-                int.parse(_month!.substring(5, 7)) + 1, 0)
-            .day;
+        : inRange
+            ? _u(_rTo!).difference(_u(_rFrom!)).inDays + 1
+            : DateTime(int.parse(_month!.substring(0, 4)),
+                    int.parse(_month!.substring(5, 7)) + 1, 0)
+                .day;
+    int idx(String day) => inRange
+        ? _u(day).difference(_u(_rFrom!)).inDays
+        : int.parse(day.substring(8, 10)) - 1;
+    final dom = [
+      for (var i = 0; i < dim; i++)
+        inRange ? _u(_rFrom!).add(Duration(days: i)).day : i + 1
+    ];
     final daily = List<double>.filled(dim, 0);
     final dEarned =
         _dv.fold<double>(0, (a, v) => a + v.amount) + _dSales + _dAdv;
@@ -276,13 +343,18 @@ class _StatsPageState extends State<StatsPage> {
     final dUnMoney = dUn.fold<double>(0, (a, v) => a + v.due);
     final dCost = _p.revenue ? _dayCost(widget.day, dEarned) : null;
     for (final v in _v) {
-      final d = int.parse(v.day.substring(8, 10)) - 1;
+      final d = idx(v.day);
       if (d >= 0 && d < dim) daily[d] += v.amount;
     }
     for (final e in [..._sales.entries, ..._adv.entries]) {
-      final d = int.parse(e.key.substring(8, 10)) - 1;
+      final d = idx(e.key);
       if (d >= 0 && d < dim) daily[d] += e.value;
     }
+    final cost = (_p.revenue && _month != null)
+        ? (inRange
+            ? _rangeCost(daily)
+            : monthCosts(_p.expenses, _p.pctAfterFixed, _month!, earned))
+        : null;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Statistics')),
@@ -336,13 +408,29 @@ class _StatsPageState extends State<StatsPage> {
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   child: Row(
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: InputChip(
+                          avatar: const Icon(Icons.date_range, size: 18),
+                          label: Text(_rFrom == null ? 'Range' : '$_rFrom → $_rTo'),
+                          selected: _rFrom != null,
+                          onPressed: _pickRange,
+                          onDeleted: _rFrom == null
+                              ? null
+                              : () {
+                                  _rFrom = _rTo = null;
+                                  _loadMonth();
+                                },
+                        ),
+                      ),
                       for (final r in _months)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
                             label: Text('${r['m']}'),
-                            selected: _month == r['m'],
+                            selected: _rFrom == null && _month == r['m'],
                             onSelected: (_) {
+                              _rFrom = _rTo = null;
                               _month = r['m'] as String;
                               _loadMonth();
                             },
@@ -352,7 +440,7 @@ class _StatsPageState extends State<StatsPage> {
                   ),
                 ),
                 _card(
-                  'Summary · $_month',
+                  'Summary · $_label',
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -397,9 +485,9 @@ class _StatsPageState extends State<StatsPage> {
                     ],
                   ),
                 ),
-                _card('Average scans per hour · $_month', _hist(scans)),
-                _card('Average payments per hour · $_month', _hist(pays)),
-                _card('Earnings per day · $_month', _line(daily)),
+                _card('Average scans per hour · $_label', _hist(scans)),
+                _card('Average payments per hour · $_label', _hist(pays)),
+                _card('Earnings per day · $_label', _line(daily, dom)),
               ],
             ),
     );
@@ -411,7 +499,8 @@ class _LinePainter extends CustomPainter {
   final Color color;
   final int sel;
   final String label;
-  _LinePainter(this.v, this.color, this.sel, this.label);
+  final List<int> dom; // day-of-month of each point
+  _LinePainter(this.v, this.color, this.sel, this.label, this.dom);
 
   TextPainter _tp(String s, double size, Color c, {bool bold = false}) =>
       TextPainter(
@@ -442,8 +531,8 @@ class _LinePainter extends CustomPainter {
           ..color = Colors.black26
           ..strokeWidth = 1);
     for (var i = 0; i < n; i++) {
-      final d = i + 1;
-      if (d == 1 || d % 5 == 0) {
+      final d = dom[i];
+      if (i == 0 || d % 5 == 0) {
         final t = _tp('$d', 10, Colors.black54);
         t.paint(canvas, Offset(x(i) - t.width / 2, top + h + 3));
       }
