@@ -18,6 +18,8 @@ class _StatsPageState extends State<StatsPage> {
   List<Visit> _v = [];
   List<Map<String, Object?>> _months = [];
   String? _month;
+  int? _sel;
+  List<Visit> _dv = [];
 
   Profile get _p => widget.profile;
 
@@ -32,6 +34,7 @@ class _StatsPageState extends State<StatsPage> {
     final names = m.map((r) => r['m'] as String).toList();
     final want = widget.day.substring(0, 7);
     _months = m;
+    _dv = await AppDb.instance.visitsOn(widget.day);
     _month = names.contains(want)
         ? want
         : (names.isEmpty ? null : names.first);
@@ -42,10 +45,40 @@ class _StatsPageState extends State<StatsPage> {
     final v = _month == null
         ? <Visit>[]
         : await AppDb.instance.visitsInMonth(_month!);
-    if (mounted) setState(() => _v = v);
+    if (mounted) setState(() { _v = v; _sel = null; });
   }
 
   String _money(num x) => '₱${x.toStringAsFixed(0)}';
+
+  CostResult _dayCost(String day, double earned) {
+    final dt = DateTime.parse(day);
+    final dim = DateTime(dt.year, dt.month + 1, 0).day;
+    var fixed = 0.0, pct = 0.0;
+    final items = <MapEntry<String, double>>[];
+    final pctItems = <Expense>[];
+    for (final e in _p.expenses) {
+      if (e.start.compareTo(day) > 0) continue;
+      if (e.percent) {
+        pct += e.value / 100;
+        pctItems.add(e);
+        continue;
+      }
+      final perDay = switch (e.unit) {
+        'day' => e.value / e.n,
+        'year' => e.value / (e.n * 365),
+        _ => e.value / (e.n * dim),
+      };
+      fixed += perDay;
+      items.add(MapEntry(e.name, perDay));
+    }
+    final base = _p.pctAfterFixed
+        ? (earned - fixed < 0 ? 0.0 : earned - fixed)
+        : earned;
+    for (final e in pctItems) {
+      items.add(MapEntry(e.name, base * e.value / 100));
+    }
+    return CostResult(fixed, base * pct, 0, fixed, items);
+  }
 
   bool _unpaid(Visit v) =>
       v.paidUntil == 0 || (v.day == AppDb.instance.today() && !v.paid);
@@ -110,6 +143,44 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
+  Widget _line(List<double> daily) {
+    final col = Theme.of(context).colorScheme.primary;
+    final n = daily.length;
+    final mx = daily.fold<double>(0, (a, b) => b > a ? b : a);
+    final sel = (_sel ?? daily.lastIndexWhere((e) => e > 0))
+        .clamp(0, n - 1)
+        .toInt();
+    final label = 'Day ${sel + 1} · ${_money(daily[sel])}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Peak ${_money(mx)}', style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 4),
+        LayoutBuilder(builder: (_, c) {
+          void pick(double dx) {
+            const pad = 12.0;
+            final w = c.maxWidth - pad * 2;
+            final i = n == 1 ? 0 : ((dx - pad) / w * (n - 1)).round();
+            setState(() => _sel = i.clamp(0, n - 1).toInt());
+          }
+
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => pick(d.localPosition.dx),
+            onHorizontalDragStart: (d) => pick(d.localPosition.dx),
+            onHorizontalDragUpdate: (d) => pick(d.localPosition.dx),
+            child: SizedBox(
+              height: 190,
+              width: double.infinity,
+              child: CustomPaint(
+                  painter: _LinePainter(daily, col, sel, label)),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final days = _v.map((v) => v.day).toSet().length;
@@ -130,11 +201,23 @@ class _StatsPageState extends State<StatsPage> {
         pays[h] /= days;
       }
     }
-    double ms(Map<String, Object?> r) => (r['s'] as num).toDouble();
     final cost = (_p.revenue && _month != null)
         ? monthCosts(_p.expenses, _p.pctAfterFixed, _month!, earned)
         : null;
-    final mMax = _months.fold<double>(0, (a, r) => ms(r) > a ? ms(r) : a);
+    final dim = _month == null
+        ? 0
+        : DateTime(int.parse(_month!.substring(0, 4)),
+                int.parse(_month!.substring(5, 7)) + 1, 0)
+            .day;
+    final daily = List<double>.filled(dim, 0);
+    final dEarned = _dv.fold<double>(0, (a, v) => a + v.amount);
+    final dUn = _dv.where(_unpaid).toList();
+    final dUnMoney = dUn.fold<double>(0, (a, v) => a + v.due);
+    final dCost = _p.revenue ? _dayCost(widget.day, dEarned) : null;
+    for (final v in _v) {
+      final d = int.parse(v.day.substring(8, 10)) - 1;
+      if (d >= 0 && d < dim) daily[d] += v.amount;
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Statistics')),
@@ -143,6 +226,42 @@ class _StatsPageState extends State<StatsPage> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
+                _card(
+                  widget.day == AppDb.instance.today()
+                      ? 'Today · ${widget.day}'
+                      : widget.day,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _big('Earned', _money(dEarned),
+                          color: Colors.green.shade700),
+                      _big('Unpaid', '${dUn.length} · ${_money(dUnMoney)}',
+                          color: Colors.red.shade700),
+                      Text('${_dv.length} vehicles'),
+                      if (dCost != null) ...[
+                        const Divider(),
+                        _big('Expenses', _money(dCost.total),
+                            color: Colors.orange.shade800),
+                        for (final e in dCost.items)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Row(children: [
+                              Expanded(child: Text(e.key)),
+                              Text(_money(e.value)),
+                            ]),
+                          ),
+                        if (dCost.items.isNotEmpty) const SizedBox(height: 8),
+                        _big('Net', _money(dEarned - dCost.total),
+                            color: dEarned - dCost.total >= 0
+                                ? Colors.green.shade700
+                                : Colors.red.shade700),
+                      ],
+                      if (!_p.hasPrice)
+                        const Text(
+                            'Set prices in the profile to track money.'),
+                    ],
+                  ),
+                ),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding:
@@ -209,47 +328,87 @@ class _StatsPageState extends State<StatsPage> {
                 ),
                 _card('Average scans per hour · $_month', _hist(scans)),
                 _card('Average payments per hour · $_month', _hist(pays)),
-                _card(
-                  'Earnings per month',
-                  Column(
-                    children: [
-                      for (final r in _months)
-                        InkWell(
-                          onTap: () {
-                            _month = r['m'] as String;
-                            _loadMonth();
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text('${r['m']}',
-                                        style: TextStyle(
-                                            fontWeight: _month == r['m']
-                                                ? FontWeight.bold
-                                                : FontWeight.normal)),
-                                    const Spacer(),
-                                    Text(
-                                        '${_money(ms(r))} · avg ${_money(ms(r) / (r['n'] as int))}/day'),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                LinearProgressIndicator(
-                                  minHeight: 8,
-                                  value: mMax == 0 ? 0 : ms(r) / mMax,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                _card('Earnings per day · $_month', _line(daily)),
               ],
             ),
     );
   }
+}
+
+class _LinePainter extends CustomPainter {
+  final List<double> v; // one entry per calendar day, 0 = no data
+  final Color color;
+  final int sel;
+  final String label;
+  _LinePainter(this.v, this.color, this.sel, this.label);
+
+  TextPainter _tp(String s, double size, Color c, {bool bold = false}) =>
+      TextPainter(
+        text: TextSpan(
+            text: s,
+            style: TextStyle(
+                fontSize: size,
+                color: c,
+                fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = v.length;
+    if (n == 0) return;
+    const pad = 12.0, top = 22.0, bottom = 18.0;
+    final w = size.width - pad * 2;
+    final h = size.height - top - bottom;
+    final mx = v.fold<double>(0, (a, b) => b > a ? b : a);
+    double x(int i) => pad + (n == 1 ? w / 2 : w * i / (n - 1));
+    double y(double val) => top + h - (mx == 0 ? 0 : h * val / mx);
+
+    canvas.drawLine(
+        Offset(pad, top + h),
+        Offset(pad + w, top + h),
+        Paint()
+          ..color = Colors.black26
+          ..strokeWidth = 1);
+    for (var i = 0; i < n; i++) {
+      final d = i + 1;
+      if (d == 1 || d % 5 == 0) {
+        final t = _tp('$d', 10, Colors.black54);
+        t.paint(canvas, Offset(x(i) - t.width / 2, top + h + 3));
+      }
+    }
+
+    final path = Path()..moveTo(x(0), y(v[0]));
+    for (var i = 1; i < n; i++) {
+      path.lineTo(x(i), y(v[i]));
+    }
+    canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..strokeWidth = 2
+          ..style = PaintingStyle.stroke);
+    final dot = Paint()..color = color;
+    for (var i = 0; i < n; i++) {
+      if (v[i] > 0) canvas.drawCircle(Offset(x(i), y(v[i])), 3, dot);
+    }
+
+    final sx = x(sel);
+    final dash = Paint()
+      ..color = const Color(0x80FFC107)
+      ..strokeWidth = 2;
+    for (var yy = top; yy < top + h; yy += 8) {
+      canvas.drawLine(
+          Offset(sx, yy),
+          Offset(sx, (yy + 4 > top + h) ? top + h : yy + 4),
+          dash);
+    }
+    canvas.drawCircle(Offset(sx, y(v[sel])), 5, dot);
+    final t = _tp(label, 12, Colors.black87, bold: true);
+    final lx = (sx - t.width / 2).clamp(0.0, size.width - t.width).toDouble();
+    t.paint(canvas, Offset(lx, 2));
+  }
+
+  @override
+  bool shouldRepaint(_LinePainter o) => true;
 }
