@@ -10,6 +10,8 @@ import 'plate.dart';
 import 'expenses_page.dart';
 import 'profile.dart';
 
+import 'dart:async';
+
 class ProfilePage extends StatefulWidget {
   final void Function(BuildContext, Profile) onOpen;
   const ProfilePage({super.key, required this.onOpen});
@@ -19,7 +21,17 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  final _profiles = List<Profile?>.filled(4, null);
+  final _profiles = List<Profile?>.filled(99, null);
+
+  /// Slots shown: at least 4, or up to the highest one in use.
+  int get _shown {
+    var m = 4;
+    for (var i = 0; i < 99; i++) {
+      if (_profiles[i] != null && i + 1 > m) m = i + 1;
+    }
+    if (m < 99 && !_profiles.take(m).contains(null)) m++;
+    return m;
+  }
 
   @override
   void initState() {
@@ -46,7 +58,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _load() async {
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 99; i++) {
       _profiles[i] = await ProfileStore.load(i + 1);
     }
     if (mounted) setState(() {});
@@ -92,9 +104,7 @@ class _ProfilePageState extends State<ProfilePage> {
           TextButton(
               onPressed: () => Navigator.pop(c, false),
               child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Delete')),
+          _CountdownDelete(onPressed: () => Navigator.pop(c, true)),
         ],
       ),
     );
@@ -119,6 +129,7 @@ class _ProfilePageState extends State<ProfilePage> {
     return Card(
       child: ListTile(
         isThreeLine: true,
+        titleAlignment: ListTileTitleAlignment.center,
         title: Text(p.name),
         subtitle: Text('${p.modeLabel}$price\n${p.fieldsLabel}'),
         onTap: () => _open(p),
@@ -142,7 +153,7 @@ class _ProfilePageState extends State<ProfilePage> {
       appBar: AppBar(title: const Text('Host profiles')),
       body: ListView(
         padding: const EdgeInsets.all(16),
-        children: [for (var i = 0; i < 4; i++) _card(i + 1, _profiles[i])],
+        children: [for (var i = 0; i < _shown; i++) _card(i + 1, _profiles[i])],
       ),
     );
   }
@@ -542,4 +553,39 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
       ),
     );
   }
+}
+
+/// Delete button that stays disabled for 5 seconds, counting down.
+class _CountdownDelete extends StatefulWidget {
+  final VoidCallback onPressed;
+  const _CountdownDelete({required this.onPressed});
+
+  @override
+  State<_CountdownDelete> createState() => _CountdownDeleteState();
+}
+
+class _CountdownDeleteState extends State<_CountdownDelete> {
+  int _left = 5;
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (_left <= 1) t.cancel();
+      setState(() => _left--);
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+        onPressed: _left > 0 ? null : widget.onPressed,
+        child: Text(_left > 0 ? 'Delete ($_left)' : 'Delete'),
+      );
 }

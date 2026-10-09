@@ -12,6 +12,7 @@ import 'join_page.dart';
 import 'license_page.dart';
 import 'license.dart';
 import 'mode.dart';
+import 'parkit_logo.dart';
 import 'plate.dart';
 import 'profile.dart';
 import 'profile_page.dart';
@@ -161,7 +162,7 @@ class _ModePageState extends State<ModePage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.local_parking, size: 72, color: cs.primary),
+                    ParkitLogo(size: 96, color: cs.primary),
                     const SizedBox(height: 8),
                     Text.rich(
                       TextSpan(
@@ -786,17 +787,23 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
               const Divider(),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  icon: const Icon(Icons.list_alt),
-                  label: const Text('Recent 10 · View all data'),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => AllDataPage(profile: _p)),
-                  ).then((_) => _refresh()),
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(left: 12),
+                    child: Text('Recent', style: TextStyle(fontSize: 16)),
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.list_alt),
+                    label: const Text('View all data'),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => AllDataPage(profile: _p)),
+                    ).then((_) => _refresh()),
+                  ),
+                ],
               ),
               for (final v in _today.take(10)) _tile(v),
             ],
