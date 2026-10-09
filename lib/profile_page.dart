@@ -148,6 +148,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late Map<String, String> _wt = {...?widget.initial?.watch};
   late bool _hap = widget.initial?.haptic ?? true;
   late bool _cp = widget.initial?.customPay ?? false;
+  late bool _adv = widget.initial?.advance ?? false;
   int get _keepM => widget.initial?.keepMonths ?? 1;
   late final _keep = TextEditingController(
       text: '${_keepM % 12 == 0 ? _keepM ~/ 12 : _keepM}');
@@ -283,6 +284,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         watch: _wt,
         haptic: _hap,
         customPay: _cp,
+        advance: _adv,
         keepMonths: (int.tryParse(_keep.text.trim()) ?? 1).clamp(1, 999).toInt() *
             (_keepUnit == 'years' ? 12 : 1),
       ),
@@ -377,6 +379,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             title: const Text('Advanced'),
             initiallyExpanded: _rev,
             children: [
+              SwitchListTile(
+                title: const Text('Advance payment'),
+                subtitle: const Text('Scans use a vehicle\'s prepaid balance'),
+                value: _adv,
+                onChanged: (v) => setState(() => _adv = v),
+              ),
               SwitchListTile(
                 title: const Text('Custom price on payment'),
                 subtitle:

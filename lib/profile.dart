@@ -27,6 +27,7 @@ class Profile {
   final Map<String, String> watch; // plate -> reason
   final bool haptic;
   final bool customPay;
+  final bool advance;
   final List<Expense> expenses;
   final int keepMonths; // months of data kept
 
@@ -47,6 +48,7 @@ class Profile {
     this.watch = const {},
     this.haptic = true,
     this.customPay = false,
+    this.advance = false,
     this.keepMonths = 1,
   });
 
@@ -113,6 +115,7 @@ class Profile {
         'watch': watch,
         'haptic': haptic,
         'customPay': customPay,
+        'advance': advance,
         'keepMonths': keepMonths,
         'expenses': expenses.map((e) => e.toJson()).toList(),
       };
@@ -142,6 +145,7 @@ class Profile {
         },
         haptic: (j['haptic'] as bool?) ?? true,
         customPay: (j['customPay'] as bool?) ?? false,
+        advance: (j['advance'] as bool?) ?? false,
         keepMonths: (j['keepMonths'] as int?) ?? 1,
         expenses: [
           for (final e in ((j['expenses'] as List?) ?? []))

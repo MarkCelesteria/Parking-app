@@ -107,7 +107,7 @@ class _HomePageState extends State<HomePage> {
   DateTime _scrollUntil = DateTime(2000); // OCR paused while scrolling
   final _scroll = ScrollController();
 
-  Profile get _p => widget.profile;
+  Profile get _p => AppDb.instance.profile;
 
   @override
   void initState() {

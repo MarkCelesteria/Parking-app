@@ -8,6 +8,7 @@ import 'plate.dart';
 import 'profile.dart';
 import 'visit_info.dart';
 import 'stats_page.dart';
+import 'vehicles_page.dart';
 
 /// Host-only: records of ONE day at a time, with filters and plate search.
 class AllDataPage extends StatefulWidget {
@@ -28,7 +29,7 @@ class _AllDataPageState extends State<AllDataPage> {
   String? _color; // color key, '' = no color set
   TimeOfDay? _from, _to;
 
-  Profile get _p => widget.profile;
+  Profile get _p => AppDb.instance.profile;
 
   @override
   void initState() {
@@ -204,6 +205,14 @@ class _AllDataPageState extends State<AllDataPage> {
                     day: _unpaid ? AppDb.instance.today() : _day),
               ),
             ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.directions_car),
+            tooltip: 'Vehicles',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const VehiclesPage()),
+            ).then((_) => setState(() {})),
           ),
           IconButton(
             icon: const Icon(Icons.picture_as_pdf),

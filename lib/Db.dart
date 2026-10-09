@@ -109,6 +109,7 @@ class AppDb {
       last_scan   INTEGER NOT NULL DEFAULT 0,
       owed_n      INTEGER NOT NULL DEFAULT 0,
       owed_amt    REAL NOT NULL DEFAULT 0,
+      advance     REAL NOT NULL DEFAULT 0,
       updated_at  INTEGER NOT NULL DEFAULT 0,
       synced      INTEGER NOT NULL DEFAULT 0
     )
@@ -174,7 +175,8 @@ class AppDb {
       final d = await _database;
       await d.transaction((t) async {
         await t.delete('visits', where: 'day < ?', whereArgs: [cutDay]);
-        await t.delete('vehicles', where: 'last_scan < ?', whereArgs: [cutMs]);
+        await t.delete('vehicles',
+            where: 'last_scan < ? AND advance = 0', whereArgs: [cutMs]);
         await t.delete('subs', where: 'until < ?', whereArgs: [cutMs]);
       });
     }
@@ -214,7 +216,7 @@ class AppDb {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 5,
+      version: 6,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -247,6 +249,10 @@ class AppDb {
               'ALTER TABLE visits ADD COLUMN due REAL NOT NULL DEFAULT 0');
         }
         if (oldV < 4) await _backfillOwed(d);
+        if (oldV >= 3 && oldV < 6) {
+          await d.execute(
+              'ALTER TABLE vehicles ADD COLUMN advance REAL NOT NULL DEFAULT 0');
+        }
         if (oldV >= 3 && oldV < 5) {
           await d.execute(
               'ALTER TABLE visits ADD COLUMN own INTEGER NOT NULL DEFAULT 0');
@@ -361,6 +367,21 @@ class AppDb {
       'synced': 0,
     });
     if (until == 0) await _owe(d, vid, 1, due);
+    if (until == 0 && due > 0 && _profile.advance) {
+      final nv = await _autoAdvance(Visit(
+        id: id,
+        plate: vplate,
+        day: day,
+        scanAt: now,
+        color: color,
+        vtype: vtype,
+        due: due,
+        owed: owed,
+        owedAmt: owedAmt,
+        own: true,
+      ));
+      return ScanOutcome(nv, isNew: true);
+    }
     return ScanOutcome(
       Visit(
         id: id,
@@ -429,6 +450,55 @@ class AppDb {
           -(before.first['due'] as num).toDouble());
     }
     return v.copyWith(paidAt: now, paidUntil: until, amount: amount);
+  }
+
+  /// If advance payments are on and the vehicle's balance covers this visit,
+  /// pay the visit from the balance.
+  Future<Visit> _autoAdvance(Visit v) async {
+    if (!_profile.advance || v.paid || v.due <= 0) return v;
+    final d = await _database;
+    final r = await d.query('vehicles',
+        columns: ['advance'],
+        where: 'plate = ?',
+        whereArgs: [v.plate],
+        limit: 1);
+    final bal = r.isEmpty ? 0.0 : (r.first['advance'] as num).toDouble();
+    if (bal < v.due) return v;
+    final nv = await pay(v);
+    await addAdvance(v.plate, -(nv.amount - v.amount));
+    return nv;
+  }
+
+  Future<List<Map<String, Object?>>> vehicleList({String q = ''}) async {
+    final d = await _database;
+    return d.query('vehicles',
+        where: q.isEmpty ? null : 'plate LIKE ?',
+        whereArgs: q.isEmpty ? null : ['%$q%'],
+        orderBy: 'last_scan DESC',
+        limit: 200);
+  }
+
+  /// Add (or remove, with a negative amount) advance payment money.
+  Future<void> addAdvance(String plate, double amount) async {
+    final d = await _database;
+    await d.rawUpdate(
+        'UPDATE vehicles SET advance = MAX(0, advance + ?), updated_at = ?, synced = 0 WHERE plate = ?',
+        [amount, _now(), plate]);
+  }
+
+  /// Lets a plate be set up (exempt, advance...) before it is ever scanned.
+  Future<void> ensureVehicle(String plate) async {
+    final d = await _database;
+    await d.insert(
+        'vehicles',
+        {
+          'plate': plate,
+          'vtype': vehicleTypeOf(plate),
+          'last_scan': _now(),
+          'updated_at': _now(),
+          'synced': 0,
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   /// Pay ALL earlier unpaid visits of this vehicle (also debts whose rows the
@@ -827,7 +897,23 @@ class AppDb {
 
   /// Merge records from the peer. fromHost = true on the Join device.
   /// Paid wins, the larger amount wins, the earliest scan time wins.
+  final _fresh = <String>[];
+
   Future<void> syncApply(List<dynamic> recs, {required bool fromHost}) async {
+    _fresh.clear();
+    await _applyRecs(recs, fromHost: fromHost);
+    if (!_profile.advance) return;
+    for (final k in List<String>.of(_fresh)) {
+      final i = k.lastIndexOf('|');
+      final plate = k.substring(0, i);
+      for (final v in await visitsOn(k.substring(i + 1), q: plate)) {
+        if (v.plate == plate) await _autoAdvance(v);
+      }
+    }
+    _fresh.clear();
+  }
+
+  Future<void> _applyRecs(List<dynamic> recs, {required bool fromHost}) async {
     final d = await _database;
     await d.transaction((t) async {
       final now = _now();
@@ -911,6 +997,7 @@ class AppDb {
             'synced': fromHost ? 1 : 0,
           });
           if (rUntil == 0) await _owe(t, vid, 1, rDue);
+          if (!fromHost && rUntil == 0) _fresh.add('$plate|$day');
           continue;
         }
         final e = ex.first;
