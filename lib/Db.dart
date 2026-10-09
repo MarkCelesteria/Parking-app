@@ -178,6 +178,7 @@ class AppDb {
         await t.delete('vehicles',
             where: 'last_scan < ? AND advance = 0', whereArgs: [cutMs]);
         await t.delete('subs', where: 'until < ?', whereArgs: [cutMs]);
+        await t.delete('sub_sales', where: 'day < ?', whereArgs: [cutDay]);
       });
     }
     await sp.setString(key, ym);
@@ -212,11 +213,21 @@ class AppDb {
     ''');
   }
 
+  static const _salesSql = '''
+    CREATE TABLE IF NOT EXISTS sub_sales (
+      id     INTEGER PRIMARY KEY AUTOINCREMENT,
+      plate  TEXT NOT NULL,
+      day    TEXT NOT NULL,
+      months INTEGER NOT NULL,
+      amount REAL NOT NULL
+    )
+  ''';
+
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 6,
+      version: 7,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -249,6 +260,7 @@ class AppDb {
               'ALTER TABLE visits ADD COLUMN due REAL NOT NULL DEFAULT 0');
         }
         if (oldV < 4) await _backfillOwed(d);
+        if (oldV < 7) await d.execute(_salesSql);
         if (oldV >= 3 && oldV < 6) {
           await d.execute(
               'ALTER TABLE vehicles ADD COLUMN advance REAL NOT NULL DEFAULT 0');
@@ -261,6 +273,7 @@ class AppDb {
       onCreate: (d, v) async {
         await d.execute(_vehiclesSql);
         await d.execute(_visitsSql('visits'));
+        await d.execute(_salesSql);
         await d.execute('CREATE INDEX idx_visits_day ON visits(day)');
         await d.execute('''
           CREATE TABLE subs (
@@ -343,7 +356,7 @@ class AppDb {
       final n = DateTime.now();
       until = DateTime(n.year, n.month, n.day + 1).millisecondsSinceEpoch;
     }
-    if (_profile.mode == PayMode.subscription) {
+    if (_profile.subscription) {
       final s = await d.query(
         'subs',
         where: 'plate IN (${_qs(alts.length)})',
@@ -414,17 +427,6 @@ class AppDb {
       case PayMode.hours:
         final base = v.paidUntil > now ? v.paidUntil : now;
         until = base + pr.n * 3600000;
-        break;
-      case PayMode.subscription:
-        final r = await d.query('subs',
-            where: 'plate = ?', whereArgs: [v.plate], limit: 1);
-        final cur = r.isEmpty ? 0 : r.first['until'] as int;
-        until = (cur > now ? cur : now) + pr.n * 86400000;
-        await d.insert(
-          'subs',
-          {'plate': v.plate, 'until': until, 'updated_at': now, 'synced': 0},
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
         break;
     }
     final amount = v.amount + (price ?? pr.priceFor(v.vtype));
@@ -1111,13 +1113,63 @@ class AppDb {
     });
   }
 
-  /// The Host confirmed everything up to [upTo] arrived.
   Future<void> syncMarkSent(int upTo) async {
     final d = await _database;
     await d.rawUpdate(
         'UPDATE visits SET synced = 1 WHERE synced = 0 AND updated_at <= ?', [upTo]);
     await d.rawUpdate(
         'UPDATE subs SET synced = 1 WHERE synced = 0 AND updated_at <= ?', [upTo]);
+  }
+
+  Future<Map<String, double>> subSalesInMonth(String ym) async {
+    final d = await _database;
+    final rows = await d.rawQuery(
+        'SELECT day, SUM(amount) AS s FROM sub_sales WHERE day LIKE ? GROUP BY day',
+        ['$ym-%']);
+    return {
+      for (final r in rows) r['day'] as String: (r['s'] as num).toDouble(),
+    };
+  }
+
+  Future<int> subUntil(String plate) async {
+    final d = await _database;
+    final r = await d.query('subs',
+        where: 'plate = ?', whereArgs: [plate], limit: 1);
+    final u = r.isEmpty ? 0 : r.first['until'] as int;
+    return u > _now() ? u : 0;
+  }
+
+  Future<int> addSubscription(String plate, int n, String unit, double price) async {
+    if (price > 0) {
+      await (await _database).insert('sub_sales',
+          {'plate': plate, 'day': today(), 'months': n, 'amount': price});
+    }
+    final d = await _database;
+    final now = _now();
+    final cur = await subUntil(plate);
+    final b = DateTime.fromMillisecondsSinceEpoch(cur > 0 ? cur : now);
+    final until =
+        (unit == 'day'
+                ? DateTime(b.year, b.month, b.day + n)
+                : DateTime(b.year, b.month + n, b.day))
+            .millisecondsSinceEpoch;
+    await d.insert(
+      'subs',
+      {'plate': plate, 'until': until, 'updated_at': now, 'synced': 0},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    final rows = await d.rawQuery(
+        'SELECT v.id, v.vehicle_id, v.due FROM visits v '
+        'JOIN vehicles ve ON ve.id = v.vehicle_id '
+        'WHERE ve.plate = ? AND v.day = ? AND v.paid_until = 0',
+        [plate, today()]);
+    for (final r in rows) {
+      await d.update(
+          'visits', {'paid_until': until, 'updated_at': now, 'synced': 0},
+          where: 'id = ?', whereArgs: [r['id']]);
+      await _owe(d, r['vehicle_id'] as int, -1, -(r['due'] as num).toDouble());
+    }
+    return until;
   }
 
   Future<List<Visit>> todayList() async {

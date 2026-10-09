@@ -1,0 +1,92 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+
+import 'db.dart';
+import 'profile.dart';
+
+class BackupFile {
+  final DateTime at;
+  final List<Map<String, dynamic>> slots;
+  const BackupFile(this.at, this.slots);
+
+  List<String> get names =>
+      [for (final s in slots) (s['profile'] as Map)['name'] as String];
+}
+
+class BackupService {
+  static String _two(int n) => n.toString().padLeft(2, '0');
+
+  static Future<String> backup() async {
+    try {
+      final slots = <Map<String, dynamic>>[];
+      for (var s = 1; s < 100; s++) {
+        final pr = await ProfileStore.load(s);
+        if (pr == null) continue;
+        final db = await AppDb.instance.dbBytes(s);
+        slots.add({
+          'slot': s,
+          'profile': pr.toJson(),
+          if (db != null) 'db': base64Encode(db),
+        });
+      }
+      if (slots.isEmpty) return 'No profiles to back up';
+      final now = DateTime.now();
+      final data = Uint8List.fromList(utf8.encode(jsonEncode({
+        'app': 'parkit',
+        'v': 1,
+        'at': now.millisecondsSinceEpoch,
+        'slots': slots,
+      })));
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save backup',
+        fileName:
+            'parkit_backup_${now.year}-${_two(now.month)}-${_two(now.day)}.json',
+        bytes: data,
+        type: FileType.any,
+      );
+      return path == null ? 'Backup cancelled' : 'Backup saved';
+    } catch (e) {
+      return 'Backup failed: $e';
+    }
+  }
+
+  static Future<(BackupFile?, String?)> read() async {
+    try {
+      final r = await FilePicker.platform
+          .pickFiles(type: FileType.any, withData: true);
+      final bytes = r?.files.single.bytes;
+      if (bytes == null) return (null, null);
+      final j = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      if (j['app'] != 'parkit') return (null, 'Not a ParkIT backup file');
+      final list = [
+        for (final e in (j['slots'] as List)) e as Map<String, dynamic>
+      ];
+      if (list.isEmpty) return (null, 'The backup is empty');
+      for (final s in list) {
+        Profile.fromJson(s['profile'] as Map<String, dynamic>);
+      }
+      return (
+        BackupFile(DateTime.fromMillisecondsSinceEpoch(j['at'] as int), list),
+        null
+      );
+    } catch (_) {
+      return (null, 'Could not read this file');
+    }
+  }
+
+  static Future<void> apply(BackupFile f) async {
+    for (final s in f.slots) {
+      final slot = s['slot'] as int;
+      await ProfileStore.save(
+          Profile.fromJson(s['profile'] as Map<String, dynamic>));
+      final db = s['db'] as String?;
+      if (db != null) {
+        await AppDb.instance.restoreDb(slot, base64Decode(db));
+      } else {
+        await AppDb.instance.wipe(slot);
+      }
+    }
+  }
+}

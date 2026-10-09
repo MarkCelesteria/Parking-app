@@ -9,6 +9,7 @@ import 'expense.dart';
 import 'plate.dart';
 import 'expenses_page.dart';
 import 'profile.dart';
+import 'subscription_page.dart';
 
 import 'dart:async';
 
@@ -193,6 +194,13 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late bool _hap = widget.initial?.haptic ?? true;
   late bool _cp = widget.initial?.customPay ?? false;
   late bool _adv = widget.initial?.advance ?? false;
+  late bool _sub = widget.initial?.subscription ?? false;
+  late List<SubPlan> _plans = [...?widget.initial?.subPlans];
+
+  Future<void> _openPlans() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SubscriptionPage(plans: _plans)),
+      ).then((_) => setState(() {}));
   late bool _xp = widget.initial?.extraPay ?? false;
   int get _keepM => widget.initial?.keepMonths ?? 1;
   late final _keep = TextEditingController(
@@ -330,6 +338,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         haptic: _hap,
         customPay: _cp,
         advance: _adv,
+        subscription: _sub,
+        subPlans: _plans,
         extraPay: _xp,
         keepMonths: (int.tryParse(_keep.text.trim()) ?? 1).clamp(1, 999).toInt() *
             (_keepUnit == 'years' ? 12 : 1),
@@ -357,8 +367,6 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             segments: const [
               ButtonSegment(value: PayMode.day, label: Text('Per day')),
               ButtonSegment(value: PayMode.hours, label: Text('Hourly')),
-              ButtonSegment(
-                  value: PayMode.subscription, label: Text('Subscription')),
             ],
             selected: {_mode},
             onSelectionChanged: (s) => setState(() => _mode = s.first),
@@ -425,6 +433,21 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             title: const Text('Advanced'),
             initiallyExpanded: _rev,
             children: [
+              SwitchListTile(
+                title: const Text('Subscription'),
+                subtitle: const Text('Vehicles with a subscription don\'t pay'),
+                value: _sub,
+                onChanged: (v) {
+                  setState(() => _sub = v);
+                  if (v) _openPlans();
+                },
+              ),
+              if (_sub)
+                ListTile(
+                  title: Text('Manage subscriptions (${_plans.length})'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _openPlans,
+                ),
               SwitchListTile(
                 title: const Text('Advance payment'),
                 subtitle: const Text('Scans use a vehicle\'s prepaid balance'),

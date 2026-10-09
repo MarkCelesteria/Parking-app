@@ -34,8 +34,8 @@ String visitInfo(Visit v, Profile p) {
   if (p.scanTime) parts.add('in ${hm(v.scanAt)}');
   if (p.paidTime && v.paidAt != null) parts.add('paid ${hm(v.paidAt!)}');
   if (v.paid && p.mode == PayMode.hours) parts.add('until ${hm(v.paidUntil)}');
-  if (v.paid && p.mode == PayMode.subscription) {
-    parts.add('valid to ${ymd(v.paidUntil)}');
+  if (v.paid && p.subscription && v.paidAt == null && !p.isExempt(v.plate)) {
+    parts.add('subscribed to ${ymd(v.paidUntil)}');
   }
   if (!v.paid && v.paidAt != null && p.mode != PayMode.day) {
     parts.add('expired');
@@ -50,7 +50,6 @@ String payLabel(Profile p, String vtype) {
   return switch (p.mode) {
     PayMode.day => 'Mark paid$price',
     PayMode.hours => 'Pay ${p.n}h$price',
-    PayMode.subscription => 'Subscribe ${p.n}d$price',
   };
 }
 

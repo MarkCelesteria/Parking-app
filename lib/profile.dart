@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'expense.dart';
 import 'plate.dart';
 
-enum PayMode { day, hours, subscription }
+enum PayMode { day, hours }
 
 const kVehicleTypes = <String, String>{
   'car': 'Car',
@@ -13,6 +13,35 @@ const kVehicleTypes = <String, String>{
   'tricycle': 'Tricycle',
   'truck': 'Truck',
 };
+
+class SubPlan {
+  final String name; // optional
+  final int n; // length, counted in [unit]s
+  final String unit; // 'day' or 'month'
+  final Map<String, double> prices; // vehicle type -> ₱ (missing = not offered)
+  const SubPlan(
+      {required this.name,
+      required this.n,
+      this.unit = 'month',
+      this.prices = const {}});
+
+  String get length => '$n $unit${n == 1 ? '' : 's'}';
+  String get label => name.isNotEmpty ? name : length;
+  int get approxDays => unit == 'day' ? n : n * 30;
+
+  Map<String, dynamic> toJson() =>
+      {'name': name, 'n': n, 'unit': unit, 'prices': prices};
+
+  factory SubPlan.fromJson(Map<String, dynamic> j) => SubPlan(
+        name: (j['name'] as String?) ?? '',
+        n: (j['n'] ?? j['months']) as int,
+        unit: (j['unit'] as String?) ?? 'month',
+        prices: {
+          for (final e in ((j['prices'] as Map?) ?? {}).entries)
+            e.key as String: (e.value as num).toDouble(),
+        },
+      );
+}
 
 class Profile {
   final int slot; // 1..4 (0 = Join device default)
@@ -28,6 +57,8 @@ class Profile {
   final bool haptic;
   final bool customPay;
   final bool advance;
+  final bool subscription;
+  final List<SubPlan> subPlans;
   final bool extraPay;
   final List<Expense> expenses;
   final int keepMonths; // months of data kept
@@ -50,6 +81,8 @@ class Profile {
     this.haptic = true,
     this.customPay = false,
     this.advance = false,
+    this.subscription = false,
+    this.subPlans = const [],
     this.extraPay = false,
     this.keepMonths = 1,
   });
@@ -89,7 +122,6 @@ class Profile {
   String get modeLabel => switch (mode) {
         PayMode.day => 'Per day',
         PayMode.hours => 'Per $n hour${n == 1 ? '' : 's'}',
-        PayMode.subscription => 'Subscription $n day${n == 1 ? '' : 's'}',
       };
 
   String get fieldsLabel {
@@ -118,6 +150,8 @@ class Profile {
         'haptic': haptic,
         'customPay': customPay,
         'advance': advance,
+        'subscription': subscription,
+        'subPlans': subPlans.map((s) => s.toJson()).toList(),
         'extraPay': extraPay,
         'keepMonths': keepMonths,
         'expenses': expenses.map((e) => e.toJson()).toList(),
@@ -149,6 +183,11 @@ class Profile {
         haptic: (j['haptic'] as bool?) ?? true,
         customPay: (j['customPay'] as bool?) ?? false,
         advance: (j['advance'] as bool?) ?? false,
+        subscription: (j['subscription'] as bool?) ?? false,
+                subPlans: [
+          for (final e in ((j['subPlans'] as List?) ?? []))
+            SubPlan.fromJson(e as Map<String, dynamic>),
+        ],
         extraPay: (j['extraPay'] as bool?) ?? false,
         keepMonths: (j['keepMonths'] as int?) ?? 1,
         expenses: [

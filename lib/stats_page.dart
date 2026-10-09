@@ -19,6 +19,8 @@ class _StatsPageState extends State<StatsPage> {
   List<Map<String, Object?>> _months = [];
   String? _month;
   int? _sel;
+  Map<String, double> _sales = {};
+  double _dSales = 0;
   List<Visit> _dv = [];
 
   Profile get _p => widget.profile;
@@ -35,6 +37,9 @@ class _StatsPageState extends State<StatsPage> {
     final want = widget.day.substring(0, 7);
     _months = m;
     _dv = await AppDb.instance.visitsOn(widget.day);
+    _dSales = (await AppDb.instance
+            .subSalesInMonth(widget.day.substring(0, 7)))[widget.day] ??
+        0;
     _month = names.contains(want)
         ? want
         : (names.isEmpty ? null : names.first);
@@ -45,7 +50,10 @@ class _StatsPageState extends State<StatsPage> {
     final v = _month == null
         ? <Visit>[]
         : await AppDb.instance.visitsInMonth(_month!);
-    if (mounted) setState(() { _v = v; _sel = null; });
+    final s = _month == null
+        ? <String, double>{}
+        : await AppDb.instance.subSalesInMonth(_month!);
+    if (mounted) setState(() { _v = v; _sales = s; _sel = null; });
   }
 
   String _money(num x) => '₱${x.toStringAsFixed(0)}';
@@ -184,7 +192,8 @@ class _StatsPageState extends State<StatsPage> {
   @override
   Widget build(BuildContext context) {
     final days = _v.map((v) => v.day).toSet().length;
-    final earned = _v.fold<double>(0, (a, v) => a + v.amount);
+    final sales = _sales.values.fold<double>(0, (a, b) => a + b);
+    final earned = _v.fold<double>(0, (a, v) => a + v.amount) + sales;
     final un = _v.where(_unpaid).toList();
     final unMoney = un.fold<double>(0, (a, v) => a + v.due);
     final scans = List.filled(24, 0.0);
@@ -210,13 +219,17 @@ class _StatsPageState extends State<StatsPage> {
                 int.parse(_month!.substring(5, 7)) + 1, 0)
             .day;
     final daily = List<double>.filled(dim, 0);
-    final dEarned = _dv.fold<double>(0, (a, v) => a + v.amount);
+    final dEarned = _dv.fold<double>(0, (a, v) => a + v.amount) + _dSales;
     final dUn = _dv.where(_unpaid).toList();
     final dUnMoney = dUn.fold<double>(0, (a, v) => a + v.due);
     final dCost = _p.revenue ? _dayCost(widget.day, dEarned) : null;
     for (final v in _v) {
       final d = int.parse(v.day.substring(8, 10)) - 1;
       if (d >= 0 && d < dim) daily[d] += v.amount;
+    }
+    for (final e in _sales.entries) {
+      final d = int.parse(e.key.substring(8, 10)) - 1;
+      if (d >= 0 && d < dim) daily[d] += e.value;
     }
 
     return Scaffold(
@@ -238,6 +251,8 @@ class _StatsPageState extends State<StatsPage> {
                       _big('Unpaid', '${dUn.length} · ${_money(dUnMoney)}',
                           color: Colors.red.shade700),
                       Text('${_dv.length} vehicles'),
+                      if (_dSales > 0)
+                        Text('Includes subscriptions ${_money(_dSales)}'),
                       if (dCost != null) ...[
                         const Divider(),
                         _big('Expenses', _money(dCost.total),
@@ -295,6 +310,8 @@ class _StatsPageState extends State<StatsPage> {
                       _big('Unpaid', '${un.length} · ${_money(unMoney)}',
                           color: Colors.red.shade700),
                       Text('${_v.length} vehicles over $days days with data'),
+                      if (sales > 0)
+                        Text('Includes subscriptions ${_money(sales)}'),
                       if (cost != null) ...[
                         const Divider(),
                         _big('Expenses', _money(cost.total),

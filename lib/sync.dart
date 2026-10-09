@@ -179,7 +179,7 @@ class SyncService {
       final now = DateTime.now().millisecondsSinceEpoch; // before exporting
       final recs = await db.syncExport(forJoin: true, since: since);
       final cfg = db.profile.toJson();
-      for (final k in ['expenses', 'revenue', 'pctAfterFixed', 'keepMonths']) {
+      for (final k in ['expenses', 'revenue', 'pctAfterFixed', 'keepMonths', 'subPlans']) {
         cfg.remove(k); // the Join never gets money/expense settings
       }
       await _send(id, {'t': 'cfg', 'p': cfg});

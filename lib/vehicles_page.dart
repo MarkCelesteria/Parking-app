@@ -183,6 +183,33 @@ class _VehiclesPageState extends State<VehiclesPage> {
     await _load();
   }
 
+  Future<void> _subscribe(String plate, String vt, int su) async {
+    final opts = _p.subPlans.where((s) => s.prices.containsKey(vt)).toList();
+    if (opts.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'No subscription for ${kVehicleTypes[vt] ?? vt} in the profile')));
+      return;
+    }
+    final s = await showDialog<SubPlan>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: Text('${su > 0 ? 'Extend' : 'Subscribe'} · $plate'),
+        children: [
+          for (final x in opts)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, x),
+              child:
+                  Text('${x.label} · ₱${x.prices[vt]!.toStringAsFixed(0)}'),
+            ),
+        ],
+      ),
+    );
+    if (s == null) return;
+    await AppDb.instance.addSubscription(plate, s.n, s.unit, s.prices[vt]!);
+    await _load();
+  }
+
   Future<void> _add() async {
     final c = TextEditingController();
     final ok = await showDialog<bool>(
@@ -211,9 +238,11 @@ class _VehiclesPageState extends State<VehiclesPage> {
     await _load();
   }
 
-  void _open(Map<String, Object?> r) {
+  Future<void> _open(Map<String, Object?> r) async {
     final plate = r['plate'] as String;
     final bal = (r['advance'] as num).toDouble();
+    final su = _p.subscription ? await AppDb.instance.subUntil(plate) : 0;
+    if (!mounted) return;
     showModalBottomSheet(
       context: context,
       builder: (c) => SafeArea(
@@ -245,6 +274,16 @@ class _VehiclesPageState extends State<VehiclesPage> {
                 _setWatch(plate);
               },
             ),
+            if (_p.subscription)
+              ListTile(
+                leading: const Icon(Icons.card_membership_outlined),
+                title: const Text('Subscription'),
+                subtitle: Text(su > 0 ? 'Until ${ymd(su)}' : 'None'),
+                onTap: () {
+                  Navigator.pop(c);
+                  _subscribe(plate, (r['vtype'] as String?) ?? 'car', su);
+                },
+              ),
             if (_p.advance)
               ListTile(
                 leading: const Icon(Icons.savings_outlined),
