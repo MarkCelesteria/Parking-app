@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide LicensePage;
 import 'package:flutter/services.dart';
 
+import 'backup.dart';
 import 'db.dart';
 import 'license.dart';
 import 'license_page.dart';
@@ -95,6 +96,41 @@ class _ProfilePageState extends State<ProfilePage> {
     await _load();
   }
 
+  void _say(String m) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(m)));
+
+  Future<void> _backup() async => _say(await BackupService.backup());
+
+  Future<void> _restore() async {
+    final (f, err) = await BackupService.read();
+    if (f == null) {
+      if (err != null) _say(err);
+      return;
+    }
+    if (!mounted) return;
+    final d = f.at;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Restore backup?'),
+        content: Text(
+            'Backup of ${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} with: ${f.names.join(', ')}.\n\nThis replaces the current profiles and data in those slots.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Restore')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await BackupService.apply(f);
+    await _load();
+    _say('Restored ${f.slots.length} profile${f.slots.length == 1 ? '' : 's'}');
+  }
+
   Future<void> _delete(Profile p) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -151,7 +187,16 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Host profiles')),
+      appBar: AppBar(title: const Text('Host profiles'), actions: [
+        IconButton(
+            icon: const Icon(Icons.backup_outlined),
+            tooltip: 'Backup',
+            onPressed: _backup),
+        IconButton(
+            icon: const Icon(Icons.restore),
+            tooltip: 'Restore',
+            onPressed: _restore),
+      ]),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [for (var i = 0; i < _shown; i++) _card(i + 1, _profiles[i])],

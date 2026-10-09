@@ -1,3 +1,4 @@
+import 'dart:io'; 
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
@@ -182,6 +183,30 @@ class AppDb {
       });
     }
     await sp.setString(key, ym);
+  }
+
+  /// Backup: closes this slot's open DB (so it is flushed), returns the file.
+  Future<List<int>?> dbBytes(int slot) async {
+    if (_profile.slot == slot) {
+      await _db?.close();
+      _db = null;
+    }
+    final f = File(p.join(await getDatabasesPath(), 'parking_$slot.db'));
+    return await f.exists() ? await f.readAsBytes() : null;
+  }
+
+  /// Restore: replaces the DB file of a slot.
+  Future<void> restoreDb(int slot, List<int> bytes) async {
+    if (_profile.slot == slot) {
+      await _db?.close();
+      _db = null;
+    }
+    final path = p.join(await getDatabasesPath(), 'parking_$slot.db');
+    for (final x in ['-journal', '-wal', '-shm']) {
+      final f = File('$path$x');
+      if (await f.exists()) await f.delete();
+    }
+    await File(path).writeAsBytes(bytes, flush: true);
   }
 
   /// Erase all data of a profile slot.
