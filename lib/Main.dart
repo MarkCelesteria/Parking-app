@@ -252,6 +252,7 @@ class _HomePageState extends State<HomePage> {
   final _focus = FocusNode();
   ScanOutcome? _lastRaw;
   Timer? _lastTimer;
+  List<String> _alts = [];
 
   ScanOutcome? get _last => _lastRaw;
   set _last(ScanOutcome? o) {
@@ -387,6 +388,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     _focus.unfocus();
+    _alts = [];
     final out = await AppDb.instance.scan(plate);
     _feedback(out.visit);
     _ctrl.clear();
@@ -458,11 +460,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// Called by the camera for every confirmed plate.
-  Future<void> _onPlate(String plate) async {
+  Future<void> _onPlate(String plate, List<String> alts) async {
     _hold();
     _focus.unfocus();
     final out = await AppDb.instance.scan(plate);
-    if (mounted) setState(() => _last = out);
+    if (mounted) setState(() { _last = out; _alts = alts; });
     _feedback(out.visit);
     await _timeAsk(out);
     await _refresh();
@@ -959,6 +961,34 @@ class _HomePageState extends State<HomePage> {
         ],
       );
 
+  Future<void> _pickAlt(Visit v) async {
+    _holdUntil = DateTime.now().add(const Duration(minutes: 2));
+    final r = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Other readings'),
+        children: [
+          for (final a in _alts)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, a),
+              child: Text(a, style: const TextStyle(fontSize: 20)),
+            ),
+        ],
+      ),
+    );
+    _hold();
+    if (r == null) return;
+    final fixed = await AppDb.instance.updatePlate(v, r);
+    if (fixed.id != v.id) _toast('Already scanned today');
+    if (mounted) {
+      setState(() {
+        _last = ScanOutcome(fixed, isNew: false);
+        _alts = [];
+      });
+    }
+    await _refresh();
+  }
+
   Widget _resultCard(ScanOutcome out) {
     final v = out.visit;
     final info = visitInfo(v, _p);
@@ -969,9 +999,17 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            Text(
-              v.plate,
-              style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
+            InkWell(
+              onTap: _alts.isEmpty ? null : () => _pickAlt(v),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(v.plate,
+                      style: const TextStyle(
+                          fontSize: 32, fontWeight: FontWeight.bold)),
+                  if (_alts.isNotEmpty) const Icon(Icons.edit, size: 18),
+                ],
+              ),
             ),
             Text(
               _p.isExempt(v.plate) ? 'EXEMPT' : v.paid ? 'PAID' : 'UNPAID',

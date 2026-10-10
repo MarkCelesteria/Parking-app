@@ -83,6 +83,7 @@ class Profile {
   final bool multiRate; // hourly: ladder of rates instead of one repeating rate
   final List<RateTier> rates; // hourly rates (first = the single rate)
   final Map<String, List<RateTier>> typeRates; // own rates per vehicle type
+  final String camRes; // camera resolution: low, medium, high
 
   const Profile({
     required this.slot,
@@ -109,6 +110,7 @@ class Profile {
     this.multiRate = false,
     this.rates = const [],
     this.typeRates = const {},
+    this.camRes = 'medium',
   });
 
   factory Profile.join() => const Profile(
@@ -201,6 +203,7 @@ class Profile {
         'subPlans': subPlans.map((s) => s.toJson()).toList(),
         'extraPay': extraPay,
         'keepMonths': keepMonths,
+        'camRes': camRes,
         'multiRate': multiRate,
         'rates': rates.map((r) => r.toJson()).toList(),
         'typeRates': {
@@ -243,6 +246,7 @@ class Profile {
         ],
         extraPay: (j['extraPay'] as bool?) ?? false,
         keepMonths: (j['keepMonths'] as int?) ?? 1,
+        camRes: (j['camRes'] as String?) ?? 'medium',
         multiRate: (j['multiRate'] as bool?) ?? false,
         rates: [
           for (final e in ((j['rates'] as List?) ?? []))

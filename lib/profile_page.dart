@@ -237,6 +237,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late List<String> _ex = [...?widget.initial?.exempt];
   late Map<String, String> _wt = {...?widget.initial?.watch};
   late bool _hap = widget.initial?.haptic ?? true;
+  late String _camRes = widget.initial?.camRes ?? 'medium';
   late bool _cp = widget.initial?.customPay ?? false;
   late bool _adv = widget.initial?.advance ?? false;
   late bool _sub = widget.initial?.subscription ?? false;
@@ -491,6 +492,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         exempt: _ex,
         watch: _wt,
         haptic: _hap,
+        camRes: _camRes,
         customPay: _cp,
         advance: _adv,
         subscription: _sub,
@@ -747,6 +749,19 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     onPressed: () => setState(() => _wt.remove(e.key)),
                   ),
                 ),
+              ListTile(
+                title: const Text('Camera resolution'),
+                subtitle: const Text('Lower is faster, higher reads small text better'),
+                trailing: DropdownButton<String>(
+                  value: _camRes,
+                  items: const [
+                    DropdownMenuItem(value: 'low', child: Text('Low')),
+                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
+                    DropdownMenuItem(value: 'high', child: Text('High')),
+                  ],
+                  onChanged: (v) => setState(() => _camRes = v ?? 'medium'),
+                ),
+              ),
               ListTile(
                 title: const Text('Keep data for'),
                 subtitle: const Text('Older data is deleted once a month'),

@@ -38,6 +38,24 @@ class PlateScanner {
     final cs = [for (final e in els) e.boundingBox.center.dy]..sort();
     final mh = hs.isEmpty ? 0.0 : hs[hs.length ~/ 2];
     final mc = cs.isEmpty ? 0.0 : cs[cs.length ~/ 2];
+    // Small print / stickers (e.g. the year between CXL and 100): an element
+    // under half the height of the element next to it. A slow shrink across an
+    // angled plate never triggers this, only a sudden drop does.
+    final ordered = [...els]
+      ..sort((a, b) => a.boundingBox.left.compareTo(b.boundingBox.left));
+    final tiny = <TextElement>{};
+    for (var i = 0; i < ordered.length; i++) {
+      final me = ordered[i].boundingBox;
+      var nb = 0.0;
+      for (final j in [i - 1, i + 1]) {
+        if (j < 0 || j >= ordered.length) continue;
+        final o = ordered[j].boundingBox;
+        if ((o.center.dy - me.center.dy).abs() > o.height) continue; // other row
+        if (o.height > nb) nb = o.height;
+      }
+      if (me.height < nb * 0.5) tiny.add(ordered[i]);
+    }
+
     bool logo(TextElement e) {
       final t = normalizePlate(e.text);
       if (t.length > 1 || !'O0Q1ILD'.contains(t.isEmpty ? '-' : t)) return t.isEmpty;
@@ -47,8 +65,10 @@ class PlateScanner {
           (e.boundingBox.center.dy - mc).abs() > mh * 0.3;
     }
 
-    String clean(TextLine l) =>
-        normalizePlate(l.elements.where((e) => !logo(e)).map((e) => e.text).join());
+    bool small(TextElement e) => tiny.contains(e);
+
+    String clean(TextLine l) => normalizePlate(
+        l.elements.where((e) => !logo(e) && !small(e)).map((e) => e.text).join());
 
     for (final l in lines) {
       final p = matchPlateLogo(clean(l));

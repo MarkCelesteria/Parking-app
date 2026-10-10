@@ -6,10 +6,13 @@ const _l2d = {'O': '0', 'Q': '0', 'D': '0', 'I': '1', 'L': '1', 'S': '5', 'B': '
 const _d2l = {'0': 'O', '1': 'I', '5': 'S', '8': 'B', '2': 'Z', '6': 'G', '4': 'A'};
 
 // L = letter, D = digit
-const _carShapes = ['LLLDDDD', 'LLLDDD'];
+const _carShapes = [
+  'LLLDDDD', 'LLLDDD', 'DDDDDD',
+];
 const _motoShapes = [
   'DDDLLL', 'LDDDLL', 'LLDDDL', 'DLLLDD', 'LDDDDL',
   'LDLDDD', 'LDDLDD', 'LLDDDDD', 'LLDDDD',
+  'DDDDDDDDDDD', 'DDDDDDDDDDDDDDD',
 ];
 
 /// Returns the plate corrected to the layout needing the fewest fixes, or null.
@@ -49,7 +52,7 @@ String vehicleTypeOf(String plate) {
 
 /// The plate itself plus versions with one look-alike letter swapped (OCR mistakes).
 List<String> lookalikes(String p) {
-  const alt = {'M': 'WH', 'W': 'MH', 'H': 'MW', 'F': 'E', 'E': 'F', '1': '7', '7': '1'};
+  const alt = {'M': 'WH', 'W': 'MH', 'H': 'MW', 'F': 'E', 'E': 'F', '1': '7', '7': '1', 'O': 'QD', 'Q': 'OD', 'D': 'OQ'};
   final out = <String>{p};
   for (var i = 0; i < p.length; i++) {
     final s = alt[p[i]];

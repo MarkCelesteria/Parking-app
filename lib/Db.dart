@@ -560,6 +560,13 @@ class AppDb {
         limit: 200);
   }
 
+  /// Every saved plate (the scanner accepts these without waiting).
+  Future<Set<String>> knownPlates() async {
+    final d = await _database;
+    final r = await d.query('vehicles', columns: ['plate']);
+    return {for (final x in r) x['plate'] as String};
+  }
+
   /// Add (or remove, with a negative amount) advance payment money.
   Future<void> addAdvance(String plate, double amount) async {
     final d = await _database;

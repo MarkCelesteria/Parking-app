@@ -5,12 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
+import 'db.dart';
+import 'plate.dart';
 import 'scanner.dart';
 
 /// Small live-camera box showing only the scan area. Calls [onPlate] for each
-/// confirmed plate (2 matching frames, then a cooldown).
+/// confirmed plate, with the other readings seen for it (to pick from).
+/// A saved plate with no look-alike among the saved plates is accepted on the
+/// first read; anything else needs 3 matching reads, or 6 frames (best guess).
 class ScanView extends StatefulWidget {
-  final void Function(String plate) onPlate;
+  final void Function(String plate, List<String> alts) onPlate;
   final bool Function()? isPaused;
   final bool torch;
   const ScanView({super.key, required this.onPlate, this.isPaused, this.torch = false});
@@ -23,6 +27,7 @@ class _ScanViewState extends State<ScanView> {
   CameraController? _cam;
   final _scanner = PlateScanner();
   final _reads = <String>[];
+  Set<String> _known = {};
   bool _busy = false;
   int _lastMs = 0, _lastHit = 0, _pauseUntil = 0, _lastAccept = 0;
   String? _lastKey;
@@ -33,15 +38,30 @@ class _ScanViewState extends State<ScanView> {
   static const _roi = Rect.fromLTRB(
       (1 - _bw) / 2, (1 - _bh) / 2, (1 + _bw) / 2, (1 + _bh) / 2);
 
-  static const _grp = {'W': 'M', 'H': 'M', 'E': 'F', '7': '1'};
+  static const _grp = {
+    'W': 'M', 'H': 'M', 'E': 'F', '7': '1', 'Q': 'O', 'D': 'O', '0': 'O'
+  };
   String _key(String s) => s.split('').map((c) => _grp[c] ?? c).join();
 
   @override
   void initState() {
     super.initState();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    _loadKnown();
     _init();
   }
+
+  Future<void> _loadKnown() async {
+    try {
+      final k = await AppDb.instance.knownPlates();
+      if (mounted) _known = k;
+    } catch (_) {}
+  }
+
+  /// Saved plate and no other saved plate looks like it: safe to accept now.
+  bool _isSure(String plate) =>
+      _known.contains(plate) &&
+      !lookalikes(plate).any((a) => a != plate && _known.contains(a));
 
   @override
   void didUpdateWidget(ScanView old) {
@@ -59,7 +79,12 @@ class _ScanViewState extends State<ScanView> {
       final back = cams.firstWhere(
           (c) => c.lensDirection == CameraLensDirection.back,
           orElse: () => cams.first);
-      final c = CameraController(back, ResolutionPreset.high,
+      final res = switch (AppDb.instance.profile.camRes) {
+        'low' => ResolutionPreset.low,
+        'high' => ResolutionPreset.high,
+        _ => ResolutionPreset.medium,
+      };
+      final c = CameraController(back, res,
           enableAudio: false, imageFormatGroup: ImageFormatGroup.nv21);
       await c.initialize();
       try {
@@ -138,6 +163,19 @@ class _ScanViewState extends State<ScanView> {
     );
   }
 
+  void _accept(String win, List<String> alts, int now) {
+    final k = _key(win);
+    final sameCar = k == _lastKey;
+    _reads.clear();
+    _lastKey = k;
+    _lastAccept = now;
+    _pauseUntil = now + 300;
+    if (!sameCar) {
+      widget.onPlate(win, alts);
+      _loadKnown();
+    }
+  }
+
   Future<void> _onFrame(CameraImage f) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (_busy || !mounted || now < _pauseUntil || now - _lastMs < 200) return;
@@ -151,19 +189,45 @@ class _ScanViewState extends State<ScanView> {
         _lastKey = null; // plate left the view: allow scanning it again
       }
       if (plate != null && mounted) {
-        if (now - _lastHit > 2000) _reads.clear();
+        if (now - _lastHit > 3000) _reads.clear();
         _lastHit = now;
         _reads.add(plate);
-        if (_reads.length > 2) _reads.removeAt(0);
+        if (_reads.length > 6) _reads.removeAt(0);
         setState(() => _msg = plate);
-        if (_reads.length == 2 && _key(_reads[0]) == _key(_reads[1])) {
-          final k = _key(plate);
-          final sameCar = k == _lastKey;
-          _reads.clear();
-          _lastKey = k;
-          _lastAccept = now;
-          _pauseUntil = now + 300;
-          if (!sameCar) widget.onPlate(plate);
+
+        if (_isSure(plate)) {
+          _accept(plate, [], now);
+        } else {
+          final groups = <String, List<String>>{};
+          for (final r in _reads) {
+            (groups[_key(r)] ??= []).add(r);
+          }
+          var best = groups.values.first;
+          for (final g in groups.values) {
+            if (g.length >= best.length) best = g;
+          }
+          // 3 matching reads = sure; 6 frames without a match = best guess + list
+          if (best.length >= 3 || _reads.length >= 6) {
+            final sb = StringBuffer();
+            for (var i = 0; i < best.last.length; i++) {
+              final cnt = <String, int>{};
+              for (final r in best) {
+                cnt[r[i]] = (cnt[r[i]] ?? 0) + 1;
+              }
+              sb.write(
+                  cnt.entries.reduce((a, b) => b.value > a.value ? b : a).key);
+            }
+            final win = sb.toString();
+            final cnt2 = <String, int>{};
+            for (final r in _reads) {
+              cnt2[r] = (cnt2[r] ?? 0) + 1;
+            }
+            final alts = (cnt2.keys.toList()
+                  ..sort((a, b) => cnt2[b]!.compareTo(cnt2[a]!)))
+                .where((r) => r != win)
+                .toList();
+            _accept(win, alts, now);
+          }
         }
       }
     } catch (e) {
