@@ -172,7 +172,7 @@ class _ScanViewState extends State<ScanView> {
     _pauseUntil = now + 300;
     if (!sameCar) {
       widget.onPlate(win, alts);
-      _loadKnown();
+      _known.add(win);
     }
   }
 

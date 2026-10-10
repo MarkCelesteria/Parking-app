@@ -15,6 +15,7 @@ import 'license_page.dart';
 import 'license.dart';
 import 'mode.dart';
 import 'parkit_logo.dart';
+import 'privacy_page.dart';
 import 'plate.dart';
 import 'profile.dart';
 import 'profile_page.dart';
@@ -226,6 +227,13 @@ class _ModePageState extends State<ModePage> {
                 ).then((_) => _load()),
                 icon: const Icon(Icons.vpn_key, size: 18),
                 label: const Text('License'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PrivacyPage()),
+                ),
+                child: const Text('Privacy & data'),
               ),
               const SizedBox(height: 16),
             ],
