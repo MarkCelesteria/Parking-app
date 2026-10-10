@@ -50,6 +50,19 @@ class ParkingApp extends StatelessWidget {
       title: 'ParkIT',
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       home: const ModePage(),
+      builder: (context, child) => kDebugMode
+    ? Center(
+        child: SizedBox(
+          width: 320,
+          height: 568,
+          child: MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+        ),
+      )
+    : child!,
     );
   }
 }
@@ -390,7 +403,54 @@ class _HomePageState extends State<HomePage> {
     _feedback(out.visit);
     _ctrl.clear();
     if (mounted) setState(() => _last = out);
+    await _timeAsk(out);
     await _refresh();
+  }
+
+  /// Hourly mode: scanning a vehicle that is already in asks for OUT (shows
+  /// the time and fee); scanning one that already went out asks for IN again.
+  Future<void> _timeAsk(ScanOutcome o) async {
+    final v = o.visit;
+    if (_p.mode != PayMode.hours || o.isNew || !mounted) return;
+    if (v.paid && v.paidAt == null) return; // exempt / subscribed
+    _holdUntil = DateTime.now().add(const Duration(minutes: 2)); // camera waits
+    final out = !v.paid;
+    final mins = ((DateTime.now().millisecondsSinceEpoch - v.scanAt) / 60000)
+        .ceil()
+        .clamp(1, 1 << 30)
+        .toInt();
+    final fee = dueNow(_p, v);
+    final r = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('${out ? 'Time out' : 'Time in again'} · ${v.plate}'),
+        content: Text(out
+            ? 'In ${hm(v.scanAt)} · ${minText(mins)}'
+                '${_p.hasPrice ? '\nFee ₱${fee.toStringAsFixed(0)}' : ''}'
+            : 'Already out at ${hm(v.paidAt!)}.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          if (out && _p.customPay && _p.hasPrice)
+            TextButton(
+                onPressed: () => Navigator.pop(d, 'custom'),
+                child: const Text('Custom')),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, out ? 'out' : 'in'),
+            child: Text(out
+                ? (_p.hasPrice ? 'Out ₱${fee.toStringAsFixed(0)}' : 'Out')
+                : 'In again'),
+          ),
+        ],
+      ),
+    );
+    _hold();
+    if (r == 'out') await _pay(v);
+    if (r == 'custom') await _customPay(v);
+    if (r == 'in') {
+      final nv = await AppDb.instance.reIn(v);
+      if (mounted) setState(() => _last = ScanOutcome(nv, isNew: false));
+    }
   }
 
   Future<void> _buzz(int n) async {
@@ -416,6 +476,7 @@ class _HomePageState extends State<HomePage> {
     final out = await AppDb.instance.scan(plate);
     if (mounted) setState(() => _last = out);
     _feedback(out.visit);
+    await _timeAsk(out);
     await _refresh();
   }
 
@@ -446,7 +507,7 @@ class _HomePageState extends State<HomePage> {
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(labelText: 'Custom amount ₱ (0 = free)', 
-          hintText: 'Empty = ₱${_p.priceFor(v.vtype).toStringAsFixed(0)}'),
+          hintText: 'Empty = ₱${dueNow(_p, v).toStringAsFixed(0)}'),
         ),
         actions: [
           TextButton(
@@ -454,7 +515,7 @@ class _HomePageState extends State<HomePage> {
           FilledButton(
             onPressed: () {
               final t = c.text.trim(); 
-              final x = t.isEmpty ? _p.priceFor(v.vtype) : double.tryParse(t);
+              final x = t.isEmpty ? dueNow(_p, v) : double.tryParse(t);
               if (x != null && x >= 0) Navigator.pop(d, x);
             },
             child: const Text('Mark paid'),
@@ -841,7 +902,7 @@ class _HomePageState extends State<HomePage> {
               ? const Chip(label: Text('PAID'))
               : TextButton(
                   onPressed: () => _payTap(v),
-                  child: Text(payLabel(_p, v.vtype)),
+                  child: Text(payLabel(_p, v)),
                 ),
           if (AppDb.instance.canDelete(v))
           IconButton(
@@ -980,7 +1041,7 @@ class _HomePageState extends State<HomePage> {
                   if (!v.paid)
                     FilledButton(
                       onPressed: () => _payTap(v),
-                      child: Text(payLabel(_p, v.vtype)),
+                      child: Text(payLabel(_p, v)),
                     ),
                   if (AppDb.instance.canDelete(v))
                   IconButton(

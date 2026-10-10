@@ -247,6 +247,98 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         MaterialPageRoute(builder: (_) => SubscriptionPage(plans: _plans)),
       ).then((_) => setState(() {}));
   late bool _xp = widget.initial?.extraPay ?? false;
+  late bool _multi = widget.initial?.multiRate ?? false;
+  late List<RateTier> _rates = () {
+    final i = widget.initial;
+    if (i == null) return <RateTier>[];
+    if (i.rates.isNotEmpty) return [...i.rates];
+    // old hourly profile: "price per N hours" becomes the first rate
+    if (i.mode == PayMode.hours && i.price > 0) {
+      return [RateTier(i.n * 60, i.price)];
+    }
+    return <RateTier>[];
+  }();
+
+  String _num(double v) =>
+      v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
+
+  String _rateText(RateTier r) => _multi
+      ? '₱${_num(r.price)} · up to ${minText(r.minutes)}'
+      : '₱${_num(r.price)} per ${minText(r.minutes)}';
+
+  Future<void> _editRate(int? i) async {
+    final cur = i == null ? null : _rates[i];
+    var unit = cur != null && cur.minutes % 60 == 0 ? 'hour' : 'min';
+    final len = TextEditingController(
+        text: cur == null ? '' : '${unit == 'hour' ? cur.minutes ~/ 60 : cur.minutes}');
+    final price = TextEditingController(
+        text: cur == null || cur.price == 0 ? '' : _num(cur.price));
+    final r = await showDialog<RateTier>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(cur == null ? 'Add rate' : 'Edit rate'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: len,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                      labelText: _multi ? 'Up to (length)' : 'Per (length)'),
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 'min', label: Text('Minutes')),
+                    ButtonSegment(value: 'hour', label: Text('Hours')),
+                  ],
+                  selected: {unit},
+                  onSelectionChanged: (s) => setD(() => unit = s.first),
+                ),
+                TextField(
+                  controller: price,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Price ₱'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final m = (int.tryParse(len.text.trim()) ?? 0) *
+                    (unit == 'hour' ? 60 : 1);
+                final p = double.tryParse(price.text.trim()) ?? 0;
+                if (m < 1 || m > 7 * 24 * 60 || p <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('Enter the length and a price')));
+                  return;
+                }
+                Navigator.pop(d, RateTier(m, p));
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (r == null) return;
+    setState(() {
+      if (i == null) {
+        _rates.add(r);
+      } else {
+        _rates[i] = r;
+      }
+      if (_multi) _rates.sort((a, b) => a.minutes.compareTo(b.minutes));
+    });
+  }
   int get _keepM => widget.initial?.keepMonths ?? 1;
   late final _keep = TextEditingController(
       text: '${_keepM % 12 == 0 ? _keepM ~/ 12 : _keepM}');
@@ -354,7 +446,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   void _save() {
     final name = _name.text.trim();
     final n = int.tryParse(_n.text.trim()) ?? 0;
-    if (name.isEmpty || (_mode != PayMode.day && n < 1)) {
+    final hourly = _mode == PayMode.hours;
+    if (name.isEmpty || (_mode != PayMode.day && !hourly && n < 1)) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Enter a name and a valid number')));
       return;
@@ -365,14 +458,18 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         slot: widget.slot,
         name: name,
         mode: _mode,
-        n: _mode == PayMode.day ? 1 : n,
-        price: double.tryParse(_price.text.trim()) ?? 0,
-        typePrices: {
-          for (final e in _tp.entries)
-            if (double.tryParse(e.value.text.trim()) != null)
-              e.key: double.parse(e.value.text.trim()),
-        },
-        scanTime: _scanTime,
+        n: _mode == PayMode.day || hourly ? 1 : n,
+        price: hourly ? 0 : double.tryParse(_price.text.trim()) ?? 0,
+        typePrices: hourly
+            ? const {}
+            : {
+                for (final e in _tp.entries)
+                  if (double.tryParse(e.value.text.trim()) != null)
+                    e.key: double.parse(e.value.text.trim()),
+              },
+        multiRate: hourly && _multi,
+        rates: hourly ? _rates : const [],
+        scanTime: hourly || _scanTime,
         paidTime: _paidTime,
         color: _color,
         revenue: _rev,
@@ -416,37 +513,97 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             selected: {_mode},
             onSelectionChanged: (s) => setState(() => _mode = s.first),
           ),
-          if (_mode != PayMode.day) ...[
+          if (_mode == PayMode.hours) ...[
+            const SizedBox(height: 8),
+            const Text(
+                'First scan = IN. Scan again to take OUT and get the price.'),
+            const SizedBox(height: 8),
+            if (!_multi)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.schedule),
+                title: Text(_rates.isEmpty
+                    ? 'No rate yet (time only). Tap to set'
+                    : _rateText(_rates.first)),
+                subtitle: _rates.isEmpty
+                    ? null
+                    : const Text('Every started block is charged'),
+                trailing: const Icon(Icons.edit),
+                onTap: () => _editRate(_rates.isEmpty ? null : 0),
+              ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Multiple rates'),
+              subtitle: const Text('e.g. ₱10 up to 30 min, ₱15 up to 1 hour...'),
+              value: _multi,
+              onChanged: (v) => setState(() {
+                _multi = v;
+                if (v) _rates.sort((a, b) => a.minutes.compareTo(b.minutes));
+              }),
+            ),
+            if (_multi) ...[
+              for (var i = 0; i < _rates.length; i++)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.schedule),
+                  title: Text(_rateText(_rates[i])),
+                  onTap: () => _editRate(i),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => setState(() => _rates.removeAt(i)),
+                  ),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add rate'),
+                  onPressed: () => _editRate(null),
+                ),
+              ),
+              if (_rates.isNotEmpty)
+                Text(
+                    'After ${minText(_rates.last.minutes)}, ₱${_num(_rates.last.price)} is added for every extra ${minText(_rates.last.minutes)}.',
+                    style: const TextStyle(fontSize: 12)),
+            ],
+          ] else ...[
+            if (_mode != PayMode.day) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _n,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: 'Days per subscription',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(
-              controller: _n,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: InputDecoration(
-                labelText: _mode == PayMode.hours
-                    ? 'Hours covered per payment'
-                    : 'Days per subscription',
-                border: const OutlineInputBorder(),
+              controller: _price,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Default price per payment ₱ (optional)',
+                border: OutlineInputBorder(),
               ),
             ),
           ],
-          const SizedBox(height: 12),
-          TextField(
-            controller: _price,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'Default price per payment ₱ (optional)',
-              border: OutlineInputBorder(),
-            ),
-          ),
           const SizedBox(height: 8),
           SwitchListTile(
             title: const Text('Record scan time'),
-            value: _scanTime,
-            onChanged: (v) => setState(() => _scanTime = v),
+            subtitle: _mode == PayMode.hours
+                ? const Text('Always on in hourly mode')
+                : null,
+            value: _mode == PayMode.hours || _scanTime,
+            onChanged: _mode == PayMode.hours
+                ? null
+                : (v) => setState(() => _scanTime = v),
           ),
           SwitchListTile(
-            title: const Text('Record payment time'),
+            title: Text(_mode == PayMode.hours
+                ? 'Record out time'
+                : 'Record payment time'),
             value: _paidTime,
             onChanged: (v) => setState(() => _paidTime = v),
           ),
@@ -455,24 +612,26 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             value: _color,
             onChanged: (v) => setState(() => _color = v),
           ),
-          const SizedBox(height: 16),
-          const Text('Price per vehicle type (empty = default price)'),
-          const SizedBox(height: 8),
-          for (final e in kVehicleTypes.entries)
-            if (e.key != 'car')
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: TextField(
-                  controller: _tp[e.key],
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: '${e.value} ₱',
-                    border: const OutlineInputBorder(),
+          if (_mode != PayMode.hours) ...[
+            const SizedBox(height: 16),
+            const Text('Price per vehicle type (empty = default price)'),
+            const SizedBox(height: 8),
+            for (final e in kVehicleTypes.entries)
+              if (e.key != 'car')
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: TextField(
+                    controller: _tp[e.key],
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: '${e.value} ₱',
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
                 ),
-              ),
-          const Text('Car uses the default price.'),
+            const Text('Car uses the default price.'),
+          ],
           const SizedBox(height: 16),
           ExpansionTile(
             title: const Text('Advanced'),
@@ -502,14 +661,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               SwitchListTile(
                 title: const Text('Custom price on payment'),
                 subtitle:
-                    const Text('Adds a "Custom ₱" button to set the amount'),
+                    const Text('Shows a "Custom ₱" button to set the amount'),
                 value: _cp,
                 onChanged: (v) => setState(() => _cp = v),
               ),
               SwitchListTile(
                 title: const Text('Extra payment'),
                 subtitle: const Text(
-                    'Shows an "Extra ₱" button to add money after they paid'),
+                    'Shows an "Extra ₱" button to add money, even if paid'),
                 value: _xp,
                 onChanged: (v) => setState(() => _xp = v),
               ),

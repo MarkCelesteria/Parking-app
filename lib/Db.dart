@@ -405,7 +405,9 @@ class AppDb {
         until = s.first['until'] as int;
       }
     }
-    final due = until == 0 ? _profile.priceFor(vtype) : 0.0;
+    final due = (until == 0 && _profile.mode != PayMode.hours)
+        ? _profile.priceFor(vtype)
+        : 0.0;
     final id = await d.insert('visits', {
       'vehicle_id': vid,
       'day': day,
@@ -462,11 +464,17 @@ class AppDb {
         until = DateTime(s[0], s[1], s[2] + 1).millisecondsSinceEpoch;
         break;
       case PayMode.hours:
-        final base = v.paidUntil > now ? v.paidUntil : now;
-        until = base + pr.n * 3600000;
+        // time OUT: the fee is charged for the time since the scan (IN)
+        final s = v.day.split('-').map(int.parse).toList();
+        until = DateTime(s[0], s[1], s[2] + 1).millisecondsSinceEpoch;
         break;
     }
-    final amount = v.amount + (price ?? pr.priceFor(v.vtype));
+    final mins = ((now - v.scanAt) / 60000).ceil();
+    final fee = price ??
+        (pr.mode == PayMode.hours
+            ? pr.feeFor(v.vtype, mins)
+            : pr.priceFor(v.vtype));
+    final amount = v.amount + fee;
     final before = await d.query('visits',
         columns: ['vehicle_id', 'paid_until', 'due'],
         where: 'id = ?',
@@ -488,7 +496,42 @@ class AppDb {
       await _owe(d, before.first['vehicle_id'] as int, -1,
           -(before.first['due'] as num).toDouble());
     }
+    if (pr.mode == PayMode.hours && pr.advance && fee > 0) {
+      final r = await d.query('vehicles',
+          columns: ['advance'], where: 'plate = ?', whereArgs: [v.plate], limit: 1);
+      final bal = r.isEmpty ? 0.0 : (r.first['advance'] as num).toDouble();
+      if (bal >= fee) await addAdvance(v.plate, -fee);
+    }
     return v.copyWith(paidAt: now, paidUntil: until, amount: amount);
+  }
+
+  /// Hourly mode: a vehicle that already went OUT today comes IN again.
+  /// The time starts over; money already paid today is kept.
+  Future<Visit> reIn(Visit v) async {
+    final d = await _database;
+    final now = _now();
+    await d.update(
+      'visits',
+      {'scan_at': now, 'paid_at': null, 'paid_until': 0, 'updated_at': now, 'synced': 0},
+      where: 'id = ?',
+      whereArgs: [v.id],
+    );
+    final r = await d.query('visits',
+        columns: ['vehicle_id'], where: 'id = ?', whereArgs: [v.id], limit: 1);
+    if (r.isNotEmpty) await _owe(d, r.first['vehicle_id'] as int, 1, 0);
+    return Visit(
+      id: v.id,
+      plate: v.plate,
+      day: v.day,
+      scanAt: now,
+      amount: v.amount,
+      color: v.color,
+      vtype: v.vtype,
+      due: v.due,
+      owed: v.owed,
+      owedAmt: v.owedAmt,
+      own: v.own,
+    );
   }
 
   /// If advance payments are on and the vehicle's balance covers this visit,

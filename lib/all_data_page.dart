@@ -106,7 +106,7 @@ class _AllDataPageState extends State<AllDataPage> {
             decoration: InputDecoration(
                 labelText: 'Custom amount ₱ (0 = free)',
                 hintText:
-                    'Empty = ₱${_p.priceFor(v.vtype).toStringAsFixed(0)}'),
+                    'Empty = ₱${dueNow(_p, v).toStringAsFixed(0)}'),
           ),
           actions: [
             TextButton(

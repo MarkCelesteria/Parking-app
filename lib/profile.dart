@@ -14,6 +14,24 @@ const kVehicleTypes = <String, String>{
   'truck': 'Truck',
 };
 
+/// "10 pesos up to 30 minutes". With one rate it repeats for every started block.
+class RateTier {
+  final int minutes;
+  final double price;
+  const RateTier(this.minutes, this.price);
+
+  Map<String, dynamic> toJson() => {'m': minutes, 'p': price};
+  factory RateTier.fromJson(Map<String, dynamic> j) =>
+      RateTier(j['m'] as int, (j['p'] as num).toDouble());
+}
+
+/// 30 -> "30 min", 60 -> "1 hour", 90 -> "1h 30m".
+String minText(int m) {
+  if (m < 60) return '$m min';
+  if (m % 60 == 0) return '${m ~/ 60} hour${m == 60 ? '' : 's'}';
+  return '${m ~/ 60}h ${m % 60}m';
+}
+
 class SubPlan {
   final String name; // optional
   final int n; // length, counted in [unit]s
@@ -62,6 +80,8 @@ class Profile {
   final bool extraPay;
   final List<Expense> expenses;
   final int keepMonths; // months of data kept
+  final bool multiRate; // hourly: ladder of rates instead of one repeating rate
+  final List<RateTier> rates; // hourly rates (first = the single rate)
 
   const Profile({
     required this.slot,
@@ -85,6 +105,8 @@ class Profile {
     this.subPlans = const [],
     this.extraPay = false,
     this.keepMonths = 1,
+    this.multiRate = false,
+    this.rates = const [],
   });
 
   factory Profile.join() => const Profile(
@@ -117,11 +139,30 @@ class Profile {
     return null;
   }
 
-  bool get hasPrice => price > 0 || typePrices.values.any((p) => p > 0);
+  bool get hasPrice =>
+      price > 0 ||
+      typePrices.values.any((p) => p > 0) ||
+      (mode == PayMode.hours && rates.any((r) => r.price > 0));
+
+  /// Hourly fee for [mins] parked. Single rate: every started block is charged.
+  /// Multiple rates: first rate that covers the time; past the last one, the
+  /// last rate repeats for every extra block of its length.
+  double feeFor(String vtype, int mins) {
+    if (mins < 1) mins = 1;
+    if (rates.isEmpty) return priceFor(vtype) * (mins / (n * 60)).ceil();
+    final l = multiRate
+        ? ([...rates]..sort((a, b) => a.minutes.compareTo(b.minutes)))
+        : [rates.first];
+    for (final r in l) {
+      if (mins <= r.minutes) return r.price;
+    }
+    final last = l.last;
+    return last.price + ((mins - last.minutes) / last.minutes).ceil() * last.price;
+  }
 
   String get modeLabel => switch (mode) {
         PayMode.day => 'Per day',
-        PayMode.hours => 'Per $n hour${n == 1 ? '' : 's'}',
+        PayMode.hours => 'By time (in / out)',
       };
 
   String get fieldsLabel {
@@ -154,6 +195,8 @@ class Profile {
         'subPlans': subPlans.map((s) => s.toJson()).toList(),
         'extraPay': extraPay,
         'keepMonths': keepMonths,
+        'multiRate': multiRate,
+        'rates': rates.map((r) => r.toJson()).toList(),
         'expenses': expenses.map((e) => e.toJson()).toList(),
       };
 
@@ -168,7 +211,7 @@ class Profile {
           for (final e in ((j['typePrices'] as Map?) ?? {}).entries)
             e.key as String: (e.value as num).toDouble(),
         },
-        scanTime: j['scanTime'] as bool,
+        scanTime: (j['scanTime'] as bool) || j['mode'] == 'hours',
         paidTime: j['paidTime'] as bool,
         color: j['color'] as bool,
         revenue: (j['revenue'] as bool?) ?? false,
@@ -190,6 +233,11 @@ class Profile {
         ],
         extraPay: (j['extraPay'] as bool?) ?? false,
         keepMonths: (j['keepMonths'] as int?) ?? 1,
+        multiRate: (j['multiRate'] as bool?) ?? false,
+        rates: [
+          for (final e in ((j['rates'] as List?) ?? []))
+            RateTier.fromJson(e as Map<String, dynamic>),
+        ],
         expenses: [
           for (final e in ((j['expenses'] as List?) ?? []))
             Expense.fromJson(e as Map<String, dynamic>),

@@ -16,6 +16,12 @@ const kVehicleColors = <String, Color>{
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
+/// Fee to charge right now for [v] (hourly: by time parked, else the price).
+double dueNow(Profile p, Visit v) => p.mode == PayMode.hours
+    ? p.feeFor(v.vtype,
+        ((DateTime.now().millisecondsSinceEpoch - v.scanAt) / 60000).ceil())
+    : p.priceFor(v.vtype);
+
 String hm(int ms) {
   final t = DateTime.fromMillisecondsSinceEpoch(ms);
   return '${_two(t.hour)}:${_two(t.minute)}';
@@ -32,8 +38,14 @@ String visitInfo(Visit v, Profile p) {
   parts.add(kVehicleTypes[v.vtype] ?? 'Car');
   if (p.isExempt(v.plate)) parts.add('exempt');
   if (p.scanTime) parts.add('in ${hm(v.scanAt)}');
-  if (p.paidTime && v.paidAt != null) parts.add('paid ${hm(v.paidAt!)}');
-  if (v.paid && p.mode == PayMode.hours) parts.add('until ${hm(v.paidUntil)}');
+  if (p.mode == PayMode.hours) {
+    if (v.paidAt != null && v.paid) {
+      parts.add('out ${hm(v.paidAt!)}');
+      parts.add(minText(((v.paidAt! - v.scanAt) / 60000).ceil().clamp(1, 1 << 30).toInt()));
+    }
+  } else if (p.paidTime && v.paidAt != null) {
+    parts.add('paid ${hm(v.paidAt!)}');
+  }
   if (v.paid && p.subscription && v.paidAt == null && !p.isExempt(v.plate)) {
     parts.add('subscribed to ${ymd(v.paidUntil)}');
   }
@@ -44,12 +56,12 @@ String visitInfo(Visit v, Profile p) {
   return parts.join(' · ');
 }
 
-String payLabel(Profile p, String vtype) {
-  final pv = p.priceFor(vtype);
+String payLabel(Profile p, Visit v) {
+  final pv = dueNow(p, v);
   final price = pv > 0 ? ' · ₱${pv.toStringAsFixed(0)}' : '';
   return switch (p.mode) {
     PayMode.day => 'Mark paid$price',
-    PayMode.hours => 'Pay ${p.n}h$price',
+    PayMode.hours => 'Out$price',
   };
 }
 

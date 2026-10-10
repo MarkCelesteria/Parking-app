@@ -52,7 +52,7 @@ class LicenseService {
     try {
       final parts = code.split('.');
       if (parts.length != 2) {
-        _why = 'code is cut or changed';
+        _why = 'Not accepted';
         return null;
       }
       final payload = base64Url.decode(base64Url.normalize(parts[0]));
@@ -63,17 +63,17 @@ class LicenseService {
         Uint8List.fromList(sig),
       );
       if (!ok) {
-        _why = 'signature does not match (public key or code is wrong)';
+        _why = 'Not accepted';
         return null;
       }
       final f = utf8.decode(payload).split('|');
       if (f.length != 2 || f[0] != await deviceId()) {
-        _why = 'made for ${f[0]}, this phone is ${await deviceId()}';
+        _why = 'Not for this device';
         return null;
       }
       return f[1];
     } catch (e) {
-      _why = 'error: $e';
+      _why = 'Not accepted';
       return null;
     }
   }
@@ -95,11 +95,11 @@ class LicenseService {
     if (code == null) return const LicenseStatus(false, 'Not licensed');
     final exp = await _check(code);
     if (exp == null) {
-      return const LicenseStatus(false, 'License is not valid for this phone');
+      return LicenseStatus(false, _why);
     }
     if (exp == _perm) return const LicenseStatus(true, 'Licensed · permanent');
     if (exp.compareTo(today) < 0) {
-      return LicenseStatus(false, 'License expired on $exp');
+      return const LicenseStatus(false, 'Already expired');
     }
     final left = DateTime.parse(exp).difference(DateTime.parse(today)).inDays + 1;
     return LicenseStatus(true, 'Trial · until $exp ($left day${left == 1 ? '' : 's'} left)');
@@ -115,9 +115,9 @@ class LicenseService {
   static Future<String?> import(String code) async {
     final c = code.replaceAll(RegExp(r'\s'), '');
     final exp = await _check(c);
-    if (exp == null) return 'Not valid: $_why';
+    if (exp == null) return _why;
     if (exp != _perm && exp.compareTo(_today()) < 0) {
-      return 'This license has already expired';
+      return 'Already expired';
     }
     await (await SharedPreferences.getInstance()).setString('license', c);
     return null;
