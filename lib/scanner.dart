@@ -32,8 +32,26 @@ class PlateScanner {
       print('OCR: ${l.text}');
     }
 
+    // Logos (monument, round sticker) are odd-sized single characters: drop them.
+    final els = [for (final l in lines) ...l.elements];
+    final hs = [for (final e in els) e.boundingBox.height]..sort();
+    final cs = [for (final e in els) e.boundingBox.center.dy]..sort();
+    final mh = hs.isEmpty ? 0.0 : hs[hs.length ~/ 2];
+    final mc = cs.isEmpty ? 0.0 : cs[cs.length ~/ 2];
+    bool logo(TextElement e) {
+      final t = normalizePlate(e.text);
+      if (t.length > 1 || !'O0Q1ILD'.contains(t.isEmpty ? '-' : t)) return t.isEmpty;
+      final h = e.boundingBox.height;
+      return h > mh * 1.3 ||
+          h < mh * 0.7 ||
+          (e.boundingBox.center.dy - mc).abs() > mh * 0.3;
+    }
+
+    String clean(TextLine l) =>
+        normalizePlate(l.elements.where((e) => !logo(e)).map((e) => e.text).join());
+
     for (final l in lines) {
-      final p = matchPlate(normalizePlate(l.text));
+      final p = matchPlateLogo(clean(l));
       if (p != null) return p;
     }
 
@@ -44,7 +62,7 @@ class PlateScanner {
         final ra = a.boundingBox, rb = b.boundingBox;
         if (ra.left < rb.left &&
             (ra.center.dy - rb.center.dy).abs() < ra.height / 2) {
-          final p = matchPlate(normalizePlate(a.text) + normalizePlate(b.text));
+          final p = matchPlateLogo(clean(a) + clean(b));
           if (p != null) return p;
         }
       }

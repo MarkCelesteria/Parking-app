@@ -616,7 +616,16 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     var cur = v;
-    if (np != v.plate) cur = await AppDb.instance.updatePlate(cur, np);
+    if (np != v.plate) {
+      cur = await AppDb.instance.updatePlate(cur, np);
+      if (cur.id != v.id) {
+        // that plate already has a record today: show it as it is
+        _toast('Already scanned today');
+        await _refresh();
+        if (mounted) setState(() => _last = ScanOutcome(cur, isNew: false));
+        return;
+      }
+    }
     if (type != cur.vtype) cur = await AppDb.instance.setVtype(cur, type);
     final t = amt.text.trim();
     final a = t.isEmpty
@@ -722,6 +731,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     final fixed = await AppDb.instance.updatePlate(v, plate);
+    if (fixed.id != v.id) _toast('Already scanned today');
     _ctrl.clear();
     _focus.unfocus();
     if (mounted) {

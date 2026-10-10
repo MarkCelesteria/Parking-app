@@ -837,26 +837,11 @@ class AppDb {
         await _owe(t, newId, vUnpaid, vDue);
         resId = v.id;
       } else {
+        // that plate already has a record today: keep it exactly as it is and
+        // just drop the misread one (no merging of paid / unpaid / amounts)
         final o = Visit.fromMap(rows.first);
-        final mUntil = o.paidUntil > v.paidUntil ? o.paidUntil : v.paidUntil;
-        await t.update(
-          'visits',
-          {
-            'scan_at': o.scanAt < v.scanAt ? o.scanAt : v.scanAt,
-            'paid_at': (o.paidAt ?? 0) >= (v.paidAt ?? 0) ? o.paidAt : v.paidAt,
-            'paid_until': mUntil,
-            'amount': o.amount + v.amount,
-            'updated_at': now,
-            'synced': 0,
-          },
-          where: 'id = ?',
-          whereArgs: [o.id],
-        );
         await t.delete('visits', where: 'id = ?', whereArgs: [v.id]);
         await _owe(t, oldId, -vUnpaid, -vDue);
-        if (o.paidUntil == 0 && mUntil != 0) {
-          await _owe(t, newId, -1, -o.due);
-        }
         resId = o.id;
       }
 

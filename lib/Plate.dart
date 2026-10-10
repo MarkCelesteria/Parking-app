@@ -58,5 +58,44 @@ List<String> lookalikes(String p) {
       out.add(p.replaceRange(i, i + 1, a));
     }
   }
+  // monument logo read as "1" between letters and digits: ABC1234 <-> ABC234
+  if (RegExp(r'^[A-Z]{3}1\d{3}$').hasMatch(p)) out.add(p.replaceRange(3, 4, ''));
+  if (RegExp(r'^[A-Z]{3}\d{3}$').hasMatch(p)) {
+    out.add('${p.substring(0, 3)}1${p.substring(3)}');
+  }
   return out.toList();
+}
+
+/// A logo can add one extra character: the monument reads as "1" between the
+/// letters and digits, the round sticker as "O" at the end. Also try the text
+/// without that character and keep the reading that needs the fewest fixes.
+String? matchPlateLogo(String s) {
+  int fixes(String a, String b) {
+    var n = 0;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) n++;
+    }
+    return n;
+  }
+
+  String? best;
+  var bestFix = 99;
+  void tryIt(String t) {
+    final p = matchPlate(t);
+    if (p == null) return;
+    final f = fixes(t, p);
+    if (f < bestFix) {
+      best = p;
+      bestFix = f;
+    }
+  }
+
+  tryIt(s); // as read (wins ties)
+  if (s.length > 4 && '1IL'.contains(s[3])) {
+    tryIt(s.replaceRange(3, 4, ''));
+  }
+  if (s.length > 4 && 'O0QD'.contains(s[s.length - 1])) {
+    tryIt(s.substring(0, s.length - 1));
+  }
+  return best;
 }
