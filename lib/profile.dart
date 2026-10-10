@@ -82,6 +82,7 @@ class Profile {
   final int keepMonths; // months of data kept
   final bool multiRate; // hourly: ladder of rates instead of one repeating rate
   final List<RateTier> rates; // hourly rates (first = the single rate)
+  final Map<String, List<RateTier>> typeRates; // own rates per vehicle type
 
   const Profile({
     required this.slot,
@@ -107,6 +108,7 @@ class Profile {
     this.keepMonths = 1,
     this.multiRate = false,
     this.rates = const [],
+    this.typeRates = const {},
   });
 
   factory Profile.join() => const Profile(
@@ -142,17 +144,21 @@ class Profile {
   bool get hasPrice =>
       price > 0 ||
       typePrices.values.any((p) => p > 0) ||
-      (mode == PayMode.hours && rates.any((r) => r.price > 0));
+      (mode == PayMode.hours &&
+          (rates.any((r) => r.price > 0) ||
+              typeRates.values.any((l) => l.any((r) => r.price > 0))));
 
   /// Hourly fee for [mins] parked. Single rate: every started block is charged.
   /// Multiple rates: first rate that covers the time; past the last one, the
   /// last rate repeats for every extra block of its length.
   double feeFor(String vtype, int mins) {
     if (mins < 1) mins = 1;
-    if (rates.isEmpty) return priceFor(vtype) * (mins / (n * 60)).ceil();
+    final own = typeRates[vtype];
+    final base = (own != null && own.isNotEmpty) ? own : rates;
+    if (base.isEmpty) return priceFor(vtype) * (mins / (n * 60)).ceil();
     final l = multiRate
-        ? ([...rates]..sort((a, b) => a.minutes.compareTo(b.minutes)))
-        : [rates.first];
+        ? ([...base]..sort((a, b) => a.minutes.compareTo(b.minutes)))
+        : [base.first];
     for (final r in l) {
       if (mins <= r.minutes) return r.price;
     }
@@ -197,6 +203,10 @@ class Profile {
         'keepMonths': keepMonths,
         'multiRate': multiRate,
         'rates': rates.map((r) => r.toJson()).toList(),
+        'typeRates': {
+          for (final e in typeRates.entries)
+            e.key: e.value.map((r) => r.toJson()).toList(),
+        },
         'expenses': expenses.map((e) => e.toJson()).toList(),
       };
 
@@ -238,6 +248,13 @@ class Profile {
           for (final e in ((j['rates'] as List?) ?? []))
             RateTier.fromJson(e as Map<String, dynamic>),
         ],
+        typeRates: {
+          for (final t in ((j['typeRates'] as Map?) ?? {}).entries)
+            t.key as String: [
+              for (final e in (t.value as List))
+                RateTier.fromJson(e as Map<String, dynamic>),
+            ],
+        },
         expenses: [
           for (final e in ((j['expenses'] as List?) ?? []))
             Expense.fromJson(e as Map<String, dynamic>),

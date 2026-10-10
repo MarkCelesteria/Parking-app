@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart' hide LicensePage;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
@@ -50,19 +51,6 @@ class ParkingApp extends StatelessWidget {
       title: 'ParkIT',
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
       home: const ModePage(),
-      builder: (context, child) => kDebugMode
-    ? Center(
-        child: SizedBox(
-          width: 320,
-          height: 568,
-          child: MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: const TextScaler.linear(1.3)),
-            child: child!,
-          ),
-        ),
-      )
-    : child!,
     );
   }
 }

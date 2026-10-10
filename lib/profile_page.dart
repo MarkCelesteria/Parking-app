@@ -248,7 +248,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
       ).then((_) => setState(() {}));
   late bool _xp = widget.initial?.extraPay ?? false;
   late bool _multi = widget.initial?.multiRate ?? false;
-  late List<RateTier> _rates = () {
+  String _rt = 'car'; // vehicle type being edited
+  late final Map<String, List<RateTier>> _trates = {
+    for (final e in (widget.initial?.typeRates ?? {}).entries)
+      e.key: [...e.value]
+  };
+  List<RateTier> get _rates =>
+      _rt == 'car' ? _carRates : (_trates[_rt] ??= []);
+  late List<RateTier> _carRates = () {
     final i = widget.initial;
     if (i == null) return <RateTier>[];
     if (i.rates.isNotEmpty) return [...i.rates];
@@ -468,7 +475,13 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     e.key: double.parse(e.value.text.trim()),
               },
         multiRate: hourly && _multi,
-        rates: hourly ? _rates : const [],
+        rates: hourly ? _carRates : const [],
+        typeRates: hourly
+            ? {
+                for (final e in _trates.entries)
+                  if (e.value.isNotEmpty) e.key: e.value
+              }
+            : const {},
         scanTime: hourly || _scanTime,
         paidTime: _paidTime,
         color: _color,
@@ -518,12 +531,28 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             const Text(
                 'First scan = IN. Scan again to take OUT and get the price.'),
             const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final e in kVehicleTypes.entries)
+                  ChoiceChip(
+                    label: Text(e.value),
+                    selected: _rt == e.key,
+                    onSelected: (_) => setState(() => _rt = e.key),
+                  ),
+              ],
+            ),
+            if (_rt != 'car')
+              const Text('Empty = uses the Car rates',
+                  style: TextStyle(fontSize: 12)),
             if (!_multi)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.schedule),
                 title: Text(_rates.isEmpty
-                    ? 'No rate yet (time only). Tap to set'
+                    ? (_rt == 'car'
+                        ? 'No rate yet (time only). Tap to set'
+                        : 'Uses Car rates. Tap to set its own')
                     : _rateText(_rates.first)),
                 subtitle: _rates.isEmpty
                     ? null
@@ -538,7 +567,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               value: _multi,
               onChanged: (v) => setState(() {
                 _multi = v;
-                if (v) _rates.sort((a, b) => a.minutes.compareTo(b.minutes));
+                if (v) {
+                  for (final l in [_carRates, ..._trates.values]) {
+                    l.sort((a, b) => a.minutes.compareTo(b.minutes));
+                  }
+                }
               }),
             ),
             if (_multi) ...[
