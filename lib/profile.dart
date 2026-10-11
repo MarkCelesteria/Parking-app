@@ -32,6 +32,17 @@ String minText(int m) {
   return '${m ~/ 60}h ${m % 60}m';
 }
 
+/// A named extra charge the Host sets up (reservation, helmet...).
+class ExtraItem {
+  final String name;
+  final double price;
+  const ExtraItem(this.name, this.price);
+
+  Map<String, dynamic> toJson() => {'name': name, 'price': price};
+  factory ExtraItem.fromJson(Map<String, dynamic> j) =>
+      ExtraItem((j['name'] as String?) ?? '', (j['price'] as num).toDouble());
+}
+
 class SubPlan {
   final String name; // optional
   final int n; // length, counted in [unit]s
@@ -78,6 +89,7 @@ class Profile {
   final bool subscription;
   final List<SubPlan> subPlans;
   final bool extraPay;
+  final List<ExtraItem> extras;
   final List<Expense> expenses;
   final int keepMonths; // months of data kept
   final bool multiRate; // hourly: ladder of rates instead of one repeating rate
@@ -106,6 +118,7 @@ class Profile {
     this.subscription = false,
     this.subPlans = const [],
     this.extraPay = false,
+    this.extras = const [],
     this.keepMonths = 1,
     this.multiRate = false,
     this.rates = const [],
@@ -202,6 +215,7 @@ class Profile {
         'subscription': subscription,
         'subPlans': subPlans.map((s) => s.toJson()).toList(),
         'extraPay': extraPay,
+        'extras': extras.map((e) => e.toJson()).toList(),
         'keepMonths': keepMonths,
         'camRes': camRes,
         'multiRate': multiRate,
@@ -245,6 +259,10 @@ class Profile {
             SubPlan.fromJson(e as Map<String, dynamic>),
         ],
         extraPay: (j['extraPay'] as bool?) ?? false,
+        extras: [
+          for (final e in ((j['extras'] as List?) ?? []))
+            ExtraItem.fromJson(e as Map<String, dynamic>),
+        ],
         keepMonths: (j['keepMonths'] as int?) ?? 1,
         camRes: (j['camRes'] as String?) ?? 'medium',
         multiRate: (j['multiRate'] as bool?) ?? false,

@@ -550,6 +550,26 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _extra(Visit v) async {
     _holdUntil = DateTime.now().add(const Duration(minutes: 2));
+    if (_p.extras.isNotEmpty) {
+      final it = await showDialog<ExtraItem>(
+        context: context,
+        builder: (d) => SimpleDialog(
+          title: Text('Extra payment · ${v.plate}'),
+          children: [
+            for (final e in _p.extras)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(d, e),
+                child: Text(
+                    '${e.name} · ₱${e.price == e.price.truncateToDouble() ? e.price.toInt() : e.price}'),
+              ),
+          ],
+        ),
+      );
+      _hold();
+      if (it == null) return;
+      await _applyVisit(await AppDb.instance.addExtra(v, it.price));
+      return;
+    }
     final c = TextEditingController();
     final x = await showDialog<double>(
       context: context,

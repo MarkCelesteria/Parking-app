@@ -11,8 +11,11 @@ import 'plate.dart';
 import 'expenses_page.dart';
 import 'profile.dart';
 import 'subscription_page.dart';
+import 'plates_page.dart';
+import 'extra_page.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 class ProfilePage extends StatefulWidget {
   final void Function(BuildContext, Profile) onOpen;
@@ -276,6 +279,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         MaterialPageRoute(builder: (_) => SubscriptionPage(plans: _plans)),
       ).then((_) => setState(() {}));
   late bool _xp = widget.initial?.extraPay ?? false;
+  late List<ExtraItem> _extras = [...?widget.initial?.extras];
+
+  Future<void> _openExtras() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => ExtraPage(items: _extras)),
+      ).then((_) => setState(() {}));
   late bool _multi = widget.initial?.multiRate ?? false;
   String _rt = 'car'; // vehicle type being edited
   late final Map<String, List<RateTier>> _trates = {
@@ -386,83 +395,15 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     return p == p.truncateToDouble() ? p.toInt().toString() : p.toString();
   }
 
-  Future<void> _addPlate({required bool watch}) async {
-    final pc = TextEditingController();
-    final nc = TextEditingController();
-    var perm = true;
-    var until = DateTime.now().add(const Duration(days: 30));
-    String fmt(DateTime d) =>
-        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(watch ? 'Add watch plate' : 'Add exempt plate'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: pc,
-              autofocus: true,
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'Plate'),
-            ),
-            if (!watch)
-              StatefulBuilder(
-                builder: (c2, set) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Permanent'),
-                      value: perm,
-                      onChanged: (v) => set(() => perm = v),
-                    ),
-                    if (!perm)
-                      TextButton.icon(
-                        icon: const Icon(Icons.event),
-                        label: Text('Until ${fmt(until)}'),
-                        onPressed: () async {
-                          final d = await showDatePicker(
-                            context: c2,
-                            initialDate: until,
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime(2100),
-                          );
-                          if (d != null) set(() => until = d);
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            if (watch)
-              TextField(
-                controller: nc,
-                decoration:
-                    const InputDecoration(labelText: 'Reason (optional)'),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Add')),
-        ],
-      ),
-    );
-    final plate = normalizePlate(pc.text);
-    if (ok != true || plate.isEmpty) return;
-    setState(() {
-      if (watch) {
-        _wt[plate] = nc.text.trim();
-      } else {
-        _ex.removeWhere((e) => e.split('|').first == plate);
-        _ex.add(perm ? plate : '$plate|${fmt(until)}');
-      }
-    });
-  }
+  Future<void> _openExempt() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => PlatesPage.exempt(list: _ex)),
+      ).then((_) => setState(() {}));
+
+  Future<void> _openWatch() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => PlatesPage.watch(map: _wt)),
+      ).then((_) => setState(() {}));
 
   Future<void> _editExpense(int? i) async {
     final r = await showDialog<Expense>(
@@ -479,18 +420,58 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     });
   }
 
+  String _base = ''; // the form as it was opened, to detect unsaved changes
+
+  @override
+  void initState() {
+    super.initState();
+    _base = jsonEncode(_collect().toJson());
+  }
+
+  Future<void> _tryExit() async {
+    if (jsonEncode(_collect().toJson()) == _base) {
+      Navigator.pop(context);
+      return;
+    }
+    final r = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Save changes?'),
+        content: const Text('You have unsaved changes in this profile.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, 'stay'),
+              child: const Text('Keep editing')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, 'discard'),
+              child: const Text("Don't save")),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, 'save'),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (r == 'save') _save();
+    if (r == 'discard') Navigator.pop(context);
+  }
+
   void _save() {
-    final name = _name.text.trim();
     final n = int.tryParse(_n.text.trim()) ?? 0;
-    final hourly = _mode == PayMode.hours;
-    if (name.isEmpty || (_mode != PayMode.day && !hourly && n < 1)) {
+    if (_name.text.trim().isEmpty ||
+        (_mode != PayMode.day && _mode != PayMode.hours && n < 1)) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Enter a name and a valid number')));
       return;
     }
-    Navigator.pop(
-      context,
-      Profile(
+    Navigator.pop(context, _collect());
+  }
+
+  Profile _collect() {
+    final name = _name.text.trim();
+    final n = int.tryParse(_n.text.trim()) ?? 0;
+    final hourly = _mode == PayMode.hours;
+    return Profile(
         slot: widget.slot,
         name: name,
         mode: _mode,
@@ -526,14 +507,22 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         subscription: _sub,
         subPlans: _plans,
         extraPay: _xp,
+        extras: _extras,
         keepMonths: (int.tryParse(_keep.text.trim()) ?? 1).clamp(1, 999).toInt() *
             (_keepUnit == 'years' ? 12 : 1),
-      ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _tryExit();
+        },
+        child: _form(context),
+      );
+
+  Widget _form(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text('Profile ${widget.slot}')),
       body: ListView(
@@ -731,10 +720,19 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               SwitchListTile(
                 title: const Text('Extra payment'),
                 subtitle: const Text(
-                    'Shows an "Extra ₱" button to add money, even if paid'),
+                    'Shows an "Extra ₱" button with your own extra payments'),
                 value: _xp,
-                onChanged: (v) => setState(() => _xp = v),
+                onChanged: (v) {
+                  setState(() => _xp = v);
+                  if (v) _openExtras();
+                },
               ),
+              if (_xp)
+                ListTile(
+                  title: Text('Manage extra payments (${_extras.length})'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _openExtras,
+                ),
               SwitchListTile(
                 title: const Text('Vibrate on scan'),
                 subtitle: const Text('1 buzz paid · 2 unpaid · 3 watch plate'),
@@ -742,41 +740,17 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 onChanged: (v) => setState(() => _hap = v),
               ),
               ListTile(
-                title: const Text('Exempt plates (never charged)'),
-                trailing: IconButton(
-                  icon: const Icon(Icons.add),
-                  onPressed: () => _addPlate(watch: false),
-                ),
+                title: Text('Exempt plates (${_ex.length})'),
+                subtitle: const Text('Never charged'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openExempt,
               ),
-              for (final p in _ex)
-                ListTile(
-                  dense: true,
-                  title: Text(p.split('|').first),
-                  subtitle: Text(p.contains('|')
-                      ? 'Until ${p.split('|')[1]}'
-                      : 'Permanent'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => setState(() => _ex.remove(p)),
-                  ),
-                ),
               ListTile(
-                title: const Text('Watch plates (red warning)'),
-                trailing: IconButton(
-                  icon: const Icon(Icons.add),
-                  onPressed: () => _addPlate(watch: true),
-                ),
+                title: Text('Watch plates (${_wt.length})'),
+                subtitle: const Text('Red warning when scanned'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openWatch,
               ),
-              for (final e in _wt.entries)
-                ListTile(
-                  dense: true,
-                  title: Text(e.key),
-                  subtitle: e.value.isEmpty ? null : Text(e.value),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => setState(() => _wt.remove(e.key)),
-                  ),
-                ),
               ListTile(
                 title: const Text('Camera resolution'),
                 subtitle: const Text('Lower is faster, higher reads small text better'),
