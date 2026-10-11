@@ -180,6 +180,13 @@ class _ModePageState extends State<ModePage> {
                       ),
                     ),
                     const Text('Scan. Track. Collect.'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'The more you use it, the faster and more accurate it gets.',
+                      textAlign: TextAlign.center,
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    ),
                     const SizedBox(height: 32),
                     _card(
                       icon: Icons.qr_code_scanner,
@@ -261,6 +268,7 @@ class _HomePageState extends State<HomePage> {
   ScanOutcome? _lastRaw;
   Timer? _lastTimer;
   List<String> _alts = [];
+  final _newVisit = <int>{}, _newVeh = <int>{}; // _newVeh: its vehicle was created by that scan
 
   ScanOutcome? get _last => _lastRaw;
   set _last(ScanOutcome? o) {
@@ -472,8 +480,20 @@ class _HomePageState extends State<HomePage> {
   Future<void> _onPlate(String plate, List<String> alts) async {
     _hold();
     _focus.unfocus();
+    final had = await AppDb.instance.hasVehicle(plate);
     final out = await AppDb.instance.scan(plate);
-    if (mounted) setState(() { _last = out; _alts = alts; });
+    // picker: saved vehicles that look like the read, then the other readings
+    final sim = await AppDb.instance.similarVehicles(plate);
+    final all = <String>{...sim, plate, ...alts}..remove(out.visit.plate);
+    if (out.isNew) {
+      _newVisit.add(out.visit.id);
+      if (!had) _newVeh.add(out.visit.id);
+    } else {
+      // this scan hit a record that already existed: never replace it
+      _newVisit.remove(out.visit.id);
+      _newVeh.remove(out.visit.id);
+    }
+    if (mounted) setState(() { _last = out; _alts = all.toList(); });
     _feedback(out.visit);
     await _timeAsk(out);
     await _refresh();
@@ -628,10 +648,9 @@ class _HomePageState extends State<HomePage> {
     }
     var cur = v;
     if (np != v.plate) {
-      cur = await AppDb.instance.updatePlate(cur, np);
+      cur = await _fixPlate(cur, np);
       if (cur.id != v.id) {
-        // that plate already has a record today: show it as it is
-        _toast('Already scanned today');
+        // different record now: show it as it is
         await _refresh();
         if (mounted) setState(() => _last = ScanOutcome(cur, isNew: false));
         return;
@@ -718,6 +737,36 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
+  /// Fixes a plate. Only what this session's scan just created (a misread) can
+  /// be replaced; a vehicle or visit that already existed is never overridden.
+  Future<Visit> _fixPlate(Visit v, String np) async {
+    final db = AppDb.instance;
+    final exists = await db.hasVehicle(np, exact: true);
+    final Visit r;
+    if (_newVisit.contains(v.id)) {
+      // misread vehicle -> replaced; existing vehicle -> kept as it is
+      r = await db.updatePlate(v, np, keepOld: !_newVeh.contains(v.id));
+      if (r.id != v.id) {
+        _toast('Already scanned today');
+        _newVisit.remove(v.id);
+        _newVeh.remove(v.id);
+      } else if (exists) {
+        _newVeh.remove(v.id);
+      } else {
+        _newVeh.add(v.id);
+      }
+    } else {
+      // the visit already existed: leave it, the new plate gets its own record
+      final o = await db.scan(np, exact: true);
+      if (o.isNew) {
+        _newVisit.add(o.visit.id);
+        if (!exists) _newVeh.add(o.visit.id);
+      }
+      r = o.visit;
+    }
+    return r;
+  }
+
   void _startEdit(Visit v) {
     setState(() {
       _editing = v;
@@ -741,8 +790,7 @@ class _HomePageState extends State<HomePage> {
       _toast('Enter a valid plate number');
       return;
     }
-    final fixed = await AppDb.instance.updatePlate(v, plate);
-    if (fixed.id != v.id) _toast('Already scanned today');
+    final fixed = await _fixPlate(v, plate);
     _ctrl.clear();
     _focus.unfocus();
     if (mounted) {
@@ -1004,8 +1052,7 @@ class _HomePageState extends State<HomePage> {
     );
     _hold();
     if (r == null) return;
-    final fixed = await AppDb.instance.updatePlate(v, r);
-    if (fixed.id != v.id) _toast('Already scanned today');
+    final fixed = await _fixPlate(v, r);
     if (mounted) {
       setState(() {
         _last = ScanOutcome(fixed, isNew: false);

@@ -146,6 +146,13 @@ class _ScanViewState extends State<ScanView> {
       out.setRange(o, o + cw, src, s);
       o += cw;
     }
+    var sum = 0, cnt = 0;
+    for (var i = 0; i < cw * ch; i += 17) {
+      sum += out[i];
+      cnt++;
+    }
+    if (sum / cnt < 40) return null; // too dark, skip frame (tune 40)
+
     final uv = stride * h;
     for (var y = 0; y < ch ~/ 2; y++) {
       final s = uv + (y0 ~/ 2 + y) * stride + x0;

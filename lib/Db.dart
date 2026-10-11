@@ -337,15 +337,16 @@ class AppDb {
 
   /// Plate has a visit today -> return it; otherwise add one. The vehicle row
   /// (type/color/owed) is reused if the plate is known, and is covered if subscribed.
-  Future<ScanOutcome> scan(String plate) async {
+  Future<ScanOutcome> scan(String plate, {bool exact = false}) async {
     final d = await _database;
     final day = today();
-    final alts = lookalikes(plate);
+    final alts = exact ? [plate] : lookalikes(plate);
     final now = _now();
 
     final ex = await d.rawQuery(
-      '$_sel WHERE ve.plate IN (${_qs(alts.length)}) AND v.day = ? LIMIT 1',
-      [...alts, day],
+      '$_sel WHERE ve.plate IN (${_qs(alts.length)}) AND v.day = ? '
+      'ORDER BY (ve.plate = ?) DESC LIMIT 1',
+      [...alts, day, plate],
     );
     if (ex.isNotEmpty) {
       await d.update('vehicles', {'last_scan': now},
@@ -358,7 +359,7 @@ class AppDb {
       'vehicles',
       where: 'plate IN (${_qs(alts.length)})',
       whereArgs: alts,
-      orderBy: 'last_scan DESC',
+      orderBy: "(plate = '$plate') DESC, last_scan DESC",
       limit: 1,
     );
     int vid;
@@ -558,6 +559,30 @@ class AppDb {
         whereArgs: q.isEmpty ? null : ['%$q%'],
         orderBy: 'last_scan DESC',
         limit: 200);
+  }
+
+  /// A saved vehicle (or look-alike, as scan() matches) exists for [plate].
+  Future<bool> hasVehicle(String plate, {bool exact = false}) async {
+    final d = await _database;
+    final a = exact ? [plate] : lookalikes(plate);
+    final r = await d.query('vehicles',
+        columns: ['id'],
+        where: 'plate IN (${_qs(a.length)})',
+        whereArgs: a,
+        limit: 1);
+    return r.isNotEmpty;
+  }
+
+  /// Saved plates that look like [plate] (picker suggestions only).
+  Future<List<String>> similarVehicles(String plate) async {
+    final c = confusables(plate);
+    if (c.isEmpty) return [];
+    final d = await _database;
+    final r = await d.query('vehicles',
+        columns: ['plate'],
+        where: 'plate IN (${_qs(c.length)})',
+        whereArgs: c);
+    return [for (final x in r) x['plate'] as String];
   }
 
   /// Every saved plate (the scanner accepts these without waiting).
@@ -784,13 +809,15 @@ class AppDb {
 
   /// Fix a misread plate: moves this visit to the right vehicle (created if
   /// new). Merges into an existing same-day visit of that vehicle if any.
-  Future<Visit> updatePlate(Visit v, String newPlate) async {
-    final r = await _updatePlate(v, newPlate);
+  Future<Visit> updatePlate(Visit v, String newPlate,
+      {bool keepOld = false}) async {
+    final r = await _updatePlate(v, newPlate, keepOld: keepOld);
     if (newPlate != v.plate) await _pendingDel(v.plate, v.day);
     return r;
   }
 
-  Future<Visit> _updatePlate(Visit v, String newPlate) async {
+  Future<Visit> _updatePlate(Visit v, String newPlate,
+      {bool keepOld = false}) async {
     final d = await _database;
     if (newPlate == v.plate) return v;
     return d.transaction<Visit>((t) async {
@@ -856,7 +883,7 @@ class AppDb {
       final left = Sqflite.firstIntValue(await t.rawQuery(
               'SELECT COUNT(*) FROM visits WHERE vehicle_id = ?', [oldId])) ??
           0;
-      if (left == 0) {
+      if (left == 0 && !keepOld) {
         await t.update('subs', {'plate': newPlate},
             where: 'plate = ?',
             whereArgs: [v.plate],

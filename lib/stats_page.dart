@@ -380,7 +380,7 @@ class _StatsPageState extends State<StatsPage> {
                                     const Icon(Icons.warning_amber,
                                         color: Colors.orange),
                                     const SizedBox(width: 8),
-                                    Expanded(
+                                    Expanded( 
                                         child: Text(
                                             "${j.name} hasn't exited the sync yet · since ${j.since}")),
                                   ]),

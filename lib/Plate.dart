@@ -69,6 +69,27 @@ List<String> lookalikes(String p) {
   return out.toList();
 }
 
+/// Wider look-alike set, used only to suggest saved vehicles in the picker.
+List<String> confusables(String p) {
+  const alt = {
+    'W': 'MVH', 'M': 'WVH', 'V': 'WM', 'H': 'MW',
+    'O': 'Q', 'Q': 'OD', 'D': 'OQ',
+    '1': '7I', '7': '1', 'I': '1',
+    'S': '5', '5': 'S',
+    'E': 'F', 'F': 'E',
+  };
+  final out = <String>{};
+  for (var i = 0; i < p.length; i++) {
+    final s = alt[p[i]];
+    if (s == null) continue;
+    for (final a in s.split('')) {
+      out.add(p.replaceRange(i, i + 1, a));
+    }
+  }
+  out.remove(p);
+  return out.toList();
+}
+
 /// A logo can add one extra character: the monument reads as "1" between the
 /// letters and digits, the round sticker as "O" at the end. Also try the text
 /// without that character and keep the reading that needs the fewest fixes.
