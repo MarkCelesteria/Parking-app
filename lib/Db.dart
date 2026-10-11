@@ -969,12 +969,17 @@ class AppDb {
   /// last sync, 0 = first sync: today + unpaid only). Otherwise Join -> Host:
   /// everything not synced yet.
   Future<List<Map<String, Object?>>> syncExport(
-      {required bool forJoin, int since = 0}) async {
+      {required bool forJoin, int since = 0, bool all = false}) async {
     final d = await _database;
     final first = forJoin && since == 0;
     final String where, sw;
     final List<Object?> args, sargs;
-    if (!forJoin) {
+    if (all) {
+      where = '1 = 1';
+      sw = '1 = 1';
+      args = [];
+      sargs = [];
+    } else if (!forJoin) {
       where = 'v.synced = 0';
       sw = 'synced = 0';
       args = [];

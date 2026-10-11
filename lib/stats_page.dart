@@ -4,6 +4,7 @@ import 'db.dart';
 import 'profile.dart';
 import 'expense.dart';
 import 'visit_info.dart';
+import 'sync.dart';
 
 class StatsPage extends StatefulWidget {
   final Profile profile;
@@ -363,6 +364,31 @@ class _StatsPageState extends State<StatsPage> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
+                ValueListenableBuilder<List<OpenJoin>>(
+                  valueListenable: SyncService.instance.openJoins,
+                  builder: (_, l, __) => l.isEmpty
+                      ? const SizedBox.shrink()
+                      : _card(
+                          'Sync',
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final j in l)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Row(children: [
+                                    const Icon(Icons.warning_amber,
+                                        color: Colors.orange),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                        child: Text(
+                                            "${j.name} hasn't exited the sync yet · since ${j.since}")),
+                                  ]),
+                                ),
+                            ],
+                          ),
+                        ),
+                ),
                 _card(
                   widget.day == AppDb.instance.today()
                       ? 'Today · ${widget.day}'

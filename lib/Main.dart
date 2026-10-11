@@ -288,6 +288,7 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     if (widget.mode == AppMode.host) {
       SyncService.instance.askAccept = _askJoin;
+      SyncService.instance.loadOpen(_p.slot);
     } else {
       SyncService.instance.startAuto();
     }
@@ -803,6 +804,23 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
+            if (isHost)
+              ValueListenableBuilder<List<OpenJoin>>(
+                valueListenable: SyncService.instance.openJoins,
+                builder: (_, l, __) => l.isEmpty
+                    ? const SizedBox.shrink()
+                    : Card(
+                        color: Colors.orange.shade100,
+                        child: ListTile(
+                          leading: const Icon(Icons.warning_amber),
+                          title: Text(
+                              "${l.map((j) => j.name).join(', ')} ${l.length == 1 ? "hasn't" : "haven't"} exited the sync yet"),
+                          subtitle: const Text(
+                              'Ask them to tap End sync so no more data is added on other phones.'),
+                          onTap: _openSync,
+                        ),
+                      ),
+              ),
             InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () => setState(() => _camOn = !_camOn),

@@ -31,6 +31,17 @@ HostInfo? _parseHost(String endpointId, String nick) {
       '${p[p.length - 2]}|${p.last}');
 }
 
+/// Host: a Join that synced but has not pressed End sync yet.
+class OpenJoin {
+  final String id, name, since; // since = first day seen open
+  const OpenJoin(this.id, this.name, this.since);
+  String encode() => '$id|$since|$name';
+  static OpenJoin? parse(String s) {
+    final p = s.split('|');
+    return p.length < 3 ? null : OpenJoin(p[0], p.sublist(2).join('|'), p[1]);
+  }
+}
+
 class _Session {
   final bool host;
   _Session(this.host);
@@ -44,6 +55,9 @@ class _Session {
   List<String> sentDels = [];
   String peerName = '';
   String hostKey = '';
+  bool exit = false; // Join: final sync (End sync)
+  bool full = false; // Join: day changed since last sync, exchange everything
+  String peerId = ''; // Host: the Join's device id
   Completer<bool>? done;
   bool finished = false;
 }
@@ -56,6 +70,38 @@ class SyncService {
   final hostOn = ValueNotifier<bool>(false);
   final changes = ValueNotifier<int>(0); // bumps when a peer's data arrived
   final log = ValueNotifier<List<String>>([]);
+
+  final openJoins = ValueNotifier<List<OpenJoin>>([]);
+  int _hostSlot = 0;
+  String get _openKey => 'open_joins_$_hostSlot';
+
+  Future<void> loadOpen(int slot) async {
+    _hostSlot = slot;
+    final sp = await SharedPreferences.getInstance();
+    openJoins.value = [
+      for (final e in sp.getStringList(_openKey) ?? <String>[])
+        if (OpenJoin.parse(e) != null) OpenJoin.parse(e)!,
+    ];
+  }
+
+  Future<void> _saveOpen(List<OpenJoin> l) async {
+    openJoins.value = l;
+    await (await SharedPreferences.getInstance())
+        .setStringList(_openKey, [for (final j in l) j.encode()]);
+  }
+
+  Future<void> forgetOpen(String id) =>
+      _saveOpen(openJoins.value.where((j) => j.id != id).toList());
+
+  Future<void> _trackJoin(_Session s) async {
+    final old = openJoins.value.where((j) => j.id == s.peerId).firstOrNull;
+    final l = openJoins.value.where((j) => j.id != s.peerId).toList();
+    if (!s.exit) {
+      l.add(OpenJoin(
+          s.peerId, s.peerName, old?.since ?? AppDb.instance.today()));
+    }
+    await _saveOpen(l);
+  }
 
   /// Set by the Host screen: asks the user to allow a new Join device.
   Future<bool> Function(String joinName)? askAccept;
@@ -111,6 +157,7 @@ class SyncService {
   Future<bool> startHost(Profile p) async {
     if (hostOn.value) return true;
     if (!await _perms()) return false;
+    await loadOpen(p.slot);
     final nick = '${p.name.replaceAll('|', ' ')}|${await devId()}|${p.slot}';
     try {
       try {
@@ -164,7 +211,9 @@ class SyncService {
       await Nearby().rejectConnection(id);
       return;
     }
-    _sessions[id] = _Session(true)..peerName = joinName;
+    _sessions[id] = _Session(true)
+      ..peerName = joinName
+      ..peerId = joinId;
     await Nearby().acceptConnection(
       id,
       onPayLoadRecieved: (eid, p) => _onPayload(eid, p),
@@ -173,11 +222,11 @@ class SyncService {
   }
 
   /// Host: the Join said hello -> send settings + data.
-  Future<void> _hostSend(String id, int since) async {
+  Future<void> _hostSend(String id, int since, bool full) async {
     try {
       final db = AppDb.instance;
       final now = DateTime.now().millisecondsSinceEpoch; // before exporting
-      final recs = await db.syncExport(forJoin: true, since: since);
+      final recs = await db.syncExport(forJoin: true, since: since, all: full);
       final cfg = db.profile.toJson();
       for (final k in ['expenses', 'revenue', 'pctAfterFixed', 'keepMonths', 'subPlans']) {
         cfg.remove(k); // the Join never gets money/expense settings
@@ -201,6 +250,7 @@ class SyncService {
       final db = AppDb.instance;
       await db.syncApply(s.rows, fromHost: false);
       await db.syncDeletes(s.dels);
+      await _trackJoin(s);
       await _send(id, {'t': 'ack'});
       changes.value++;
       _log('Synced with ${s.peerName}');
@@ -230,12 +280,13 @@ class SyncService {
       await db.syncApply(s.rows, fromHost: true);
       await db.syncDeletes(s.sentDels); // keep our deletes if the Host re-sent them
       s.exportAt = DateTime.now().millisecondsSinceEpoch;
-      final mine = await db.syncExport(forJoin: false);
+      final mine = await db.syncExport(forJoin: false, all: s.full);
       final ch = _chunks(mine);
       for (final c in ch) {
         await _send(id, {'t': 'rows', 'r': c});
       }
-      await _send(id, {'t': 'joindone', 'n': ch.length, 'dels': s.sentDels});
+      await _send(id,
+          {'t': 'joindone', 'n': ch.length, 'dels': s.sentDels, 'exit': s.exit});
     } catch (e) {
       _log('Sync error: $e');
       if (s.done?.isCompleted == false) s.done!.complete(false);
@@ -250,6 +301,7 @@ class SyncService {
         ..removeWhere(s.sentDels.contains);
       await sp.setStringList('pending_del', left);
       await sp.setInt('since_${s.hostKey}', s.hostNow);
+      await sp.setString('last_day_${s.hostKey}', AppDb.instance.today());
       changes.value++;
       if (s.done?.isCompleted == false) s.done!.complete(true);
     } catch (e) {
@@ -265,7 +317,7 @@ class SyncService {
     final m = jsonDecode(utf8.decode(b)) as Map<String, dynamic>;
     switch (m['t']) {
       case 'hello':
-        _hostSend(id, (m['since'] as int?) ?? 0);
+        _hostSend(id, (m['since'] as int?) ?? 0, m['full'] == true);
         break;
       case 'cfg':
         s.cfg = m['p'] as Map<String, dynamic>;
@@ -287,6 +339,7 @@ class SyncService {
         break;
       case 'joindone':
         s.expect = m['n'] as int;
+        s.exit = m['exit'] == true;
         s.dels = (m['dels'] as List?) ?? [];
         _hostTry(id, s);
         break;
@@ -297,7 +350,7 @@ class SyncService {
   }
 
   /// Connect to [h] and sync. Returns true when both directions finished.
-  Future<bool> joinSync(HostInfo h) async {
+  Future<bool> joinSync(HostInfo h, {bool exit = false}) async {
     if (!await _perms()) return false;
     final sp = await SharedPreferences.getInstance();
     final id = await devId();
@@ -309,9 +362,14 @@ class SyncService {
     }
     await AppDb.instance.use(await ProfileStore.load(0) ?? Profile.join());
     final since = paired == h.key ? (sp.getInt('since_${h.key}') ?? 0) : 0;
+    final lastDay = sp.getString('last_day_${h.key}');
     final s = _Session(false)
       ..hostKey = h.key
       ..peerName = h.name
+      ..exit = exit
+      ..full = paired == h.key &&
+          lastDay != null &&
+          lastDay != AppDb.instance.today()
       ..done = Completer<bool>();
     final user = (sp.getString('join_user') ?? 'Join').replaceAll('|', ' ');
     final nick = '$user|$id';
@@ -329,7 +387,7 @@ class SyncService {
         },
         onConnectionResult: (eid, st) {
           if (st == Status.CONNECTED) {
-            _send(eid, {'t': 'hello', 'since': since});
+            _send(eid, {'t': 'hello', 'since': since, 'full': s.full});
           } else if (s.done?.isCompleted == false) {
             s.done!.complete(false);
           }
@@ -396,13 +454,13 @@ class SyncService {
 
   /// Join: final sync (Host must be reachable), then forget the Host and wipe this phone's copy.
   Future<bool> endSync() async {
-    if (!await syncNow()) return false;
+    if (!await syncNow(exit: true)) return false;
     stopAuto();
     final sp = await SharedPreferences.getInstance();
     final key = sp.getString('paired_host');
     await AppDb.instance.wipe(0);
     await ProfileStore.delete(0);
-    for (final k in ['paired_host', 'paired_name', 'pending_del', 'since_$key']) {
+    for (final k in ['paired_host', 'paired_name', 'pending_del', 'since_$key', 'last_day_$key']) {
       await sp.remove(k);
     }
     return true;
@@ -426,7 +484,7 @@ class SyncService {
   }
 
   /// Look for the paired Host for a few seconds; sync if it is nearby.
-  Future<bool> syncNow() async {
+  Future<bool> syncNow({bool exit = false}) async {
     final sp = await SharedPreferences.getInstance();
     final key = sp.getString('paired_host');
     if (key == null || _busy) return false;
@@ -456,7 +514,7 @@ class SyncService {
         _log('Host not nearby');
         return false;
       }
-      return await joinSync(h);
+      return await joinSync(h, exit: exit);
     } catch (e) {
       _log('Sync error: $e');
       return false;
@@ -513,6 +571,22 @@ class _HostSyncPageState extends State<HostSyncPage> {
               onPressed: () =>
                   on ? s.stopHost() : s.startHost(widget.profile),
               child: Text(on ? 'Stop syncing' : 'Start syncing'),
+            ),
+            ValueListenableBuilder<List<OpenJoin>>(
+              valueListenable: s.openJoins,
+              builder: (_, l, __) => Column(children: [
+                for (final j in l)
+                  ListTile(
+                    leading: const Icon(Icons.warning_amber),
+                    title: Text("${j.name} hasn't exited the sync yet"),
+                    subtitle: Text('since ${j.since}'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.close),
+                      tooltip: 'Forget',
+                      onPressed: () => s.forgetOpen(j.id),
+                    ),
+                  ),
+              ]),
             ),
             const Divider(height: 32),
             ValueListenableBuilder<List<String>>(
