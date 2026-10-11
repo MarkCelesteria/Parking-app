@@ -471,20 +471,30 @@ class SyncService {
     return true;
   }
 
-  Timer? _auto;
+  Timer? _auto, _first;
   bool _busy = false;
 
   /// While the Join screen is open: look for the paired Host every minute.
   void startAuto() {
     _auto?.cancel();
+    _first?.cancel();
     _auto = Timer.periodic(const Duration(seconds: 60), (_) => syncNow());
-    Timer(const Duration(seconds: 15), () {
+    _first = Timer(const Duration(seconds: 15), () {
       if (_auto != null) syncNow();
     });
   }
 
+  /// A scan just happened: wait a full minute before the next auto sync.
+  void resetAuto() {
+    if (_auto == null) return;
+    _auto!.cancel();
+    _first?.cancel();
+    _auto = Timer.periodic(const Duration(seconds: 60), (_) => syncNow());
+  }
+
   void stopAuto() {
     _auto?.cancel();
+    _first?.cancel();
     _auto = null;
   }
 

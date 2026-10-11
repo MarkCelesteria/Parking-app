@@ -406,6 +406,7 @@ class _HomePageState extends State<HomePage> {
     }
     _focus.unfocus();
     _alts = [];
+    if (_p.isJoin) SyncService.instance.resetAuto();
     final out = await AppDb.instance.scan(plate, exact: true);
     _feedback(out.visit);
     _ctrl.clear();
@@ -480,6 +481,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _onPlate(String plate, List<String> alts) async {
     _hold();
     _focus.unfocus();
+    if (_p.isJoin) SyncService.instance.resetAuto();
     final had = await AppDb.instance.hasVehicle(plate);
     final out = await AppDb.instance.scan(plate);
     // picker: saved vehicles that look like the read, then the other readings
@@ -725,7 +727,11 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     if (ok != true) return;
-    await AppDb.instance.deleteVisit(v.id);
+    if (!await AppDb.instance.deleteVisit(v.id)) {
+      _toast('Already synced or existing vehicle: cannot delete');
+      await _refresh();
+      return;
+    }
     if (!mounted) return;
     setState(() {
       if (_last?.visit.id == v.id) _last = null;

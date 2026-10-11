@@ -377,6 +377,7 @@ class AppDb {
         'updated_at': now,
         'synced': 0,
       });
+      if (_profile.isJoin) await _markNewVeh('$plate|$day');
     } else {
       final r = vr.first;
       vid = r['id'] as int;
@@ -895,8 +896,12 @@ class AppDb {
     });
   }
 
-  Future<void> deleteVisit(int id) async {
+  Future<bool> deleteVisit(int id) async {
     final d = await _database;
+    if (_profile.isJoin) {
+      await refreshDeletable();
+      if (!_deletable.contains(id)) return false;
+    }
     final pr = await d.rawQuery(
         'SELECT ve.plate, v.day FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id WHERE v.id = ?',
         [id]);
@@ -904,6 +909,7 @@ class AppDb {
     if (pr.isNotEmpty) {
       await _pendingDel(pr.first['plate'] as String, pr.first['day'] as String);
     }
+    return true;
   }
 
   Future<void> _deleteVisit(int id) async {
@@ -974,8 +980,34 @@ class AppDb {
 
   // ---------------- sync (see sync.dart) ----------------
 
-  /// A Join may delete / edit only visits its own scans created.
-  bool canDelete(Visit v) => !_profile.isJoin || v.own;
+  Set<int> _deletable = {};
+
+  /// A Join may delete only its own, not yet synced scans of a vehicle it
+  /// just added. Once synced, or for an existing vehicle, it is locked.
+  bool canDelete(Visit v) => !_profile.isJoin || _deletable.contains(v.id);
+
+  Future<void> _markNewVeh(String key) async {
+    final sp = await SharedPreferences.getInstance();
+    final day = key.split('|').last;
+    final l = (sp.getStringList('new_veh') ?? <String>[])
+        .where((e) => e.endsWith('|$day') && e != key)
+        .toList();
+    await sp.setStringList('new_veh', [...l, key]);
+  }
+
+  Future<void> refreshDeletable() async {
+    if (!_profile.isJoin) return;
+    final d = await _database;
+    final sp = await SharedPreferences.getInstance();
+    final fresh = sp.getStringList('new_veh') ?? const <String>[];
+    final r = await d.rawQuery(
+        'SELECT v.id, ve.plate, v.day FROM visits v '
+        'JOIN vehicles ve ON ve.id = v.vehicle_id WHERE v.own = 1');
+    _deletable = {
+      for (final x in r)
+        if (fresh.contains('${x['plate']}|${x['day']}')) x['id'] as int,
+    };
+  } 
 
   Future<void> _pendingDel(String plate, String day) async {
     if (!_profile.isJoin) return;
@@ -1222,6 +1254,18 @@ class AppDb {
 
   Future<void> syncMarkSent(int upTo) async {
     final d = await _database;
+    if (_profile.isJoin) {
+      final sent = await d.rawQuery(
+          'SELECT ve.plate, v.day FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id '
+          'WHERE v.synced = 0 AND v.updated_at <= ?',
+          [upTo]);
+      final gone = {for (final x in sent) '${x['plate']}|${x['day']}'};
+      final sp = await SharedPreferences.getInstance();
+      await sp.setStringList('new_veh',
+          (sp.getStringList('new_veh') ?? <String>[])
+              .where((e) => !gone.contains(e))
+              .toList());
+    }
     await d.rawUpdate(
         'UPDATE visits SET synced = 1 WHERE synced = 0 AND updated_at <= ?', [upTo]);
     await d.rawUpdate(
@@ -1304,6 +1348,7 @@ class AppDb {
   }
 
   Future<List<Visit>> todayList() async {
+    await refreshDeletable();
     final d = await _database;
     final rows = await d.rawQuery(
         '$_sel WHERE v.day = ? ORDER BY v.id DESC', [today()]);
