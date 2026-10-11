@@ -1042,6 +1042,8 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             if (out.isNew && !v.paid) const Text('New plate added'),
+            if (_p.subscription && !v.paid && !_p.isExempt(v.plate))
+              _EndedNote(key: ValueKey(v.id), plate: v.plate),
             if (!_p.isExempt(v.plate))
               UnpaidBadge(visit: v, profile: _p, onChanged: _applyVisit),
             Padding(
@@ -1101,4 +1103,35 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+class _EndedNote extends StatefulWidget {
+  final String plate;
+  const _EndedNote({super.key, required this.plate});
+
+  @override
+  State<_EndedNote> createState() => _EndedNoteState();
+}
+
+class _EndedNoteState extends State<_EndedNote> {
+  late final Future<int> _f = AppDb.instance.subEnded(widget.plate);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<int>(
+        future: _f,
+        builder: (_, s) {
+          final u = s.data ?? 0;
+          if (u <= 0) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Subscription ended ${ymd(u)}',
+              style: TextStyle(
+                  color: Colors.orange.shade900,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13),
+            ),
+          );
+        },
+      );
 }

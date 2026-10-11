@@ -1225,6 +1225,19 @@ class AppDb {
     return u > _now() ? u : 0;
   }
 
+  /// End of the latest subscription that already ran out (0 = none).
+  Future<int> subEnded(String plate) async {
+    final d = await _database;
+    final alts = lookalikes(plate);
+    final r = await d.query('subs',
+        where: 'plate IN (${_qs(alts.length)})',
+        whereArgs: alts,
+        orderBy: 'until DESC',
+        limit: 1);
+    final u = r.isEmpty ? 0 : r.first['until'] as int;
+    return u > 0 && u <= _now() ? u : 0;
+  }
+
   Future<int> addSubscription(String plate, int n, String unit, double price) async {
     if (price > 0) {
       await (await _database).insert('sub_sales',

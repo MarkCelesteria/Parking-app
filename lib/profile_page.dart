@@ -24,6 +24,7 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final _profiles = List<Profile?>.filled(99, null);
+  DateTime? _lastBackup;
 
   /// Slots shown: at least 4, or up to the highest one in use.
   int get _shown {
@@ -63,6 +64,7 @@ class _ProfilePageState extends State<ProfilePage> {
     for (var i = 0; i < 99; i++) {
       _profiles[i] = await ProfileStore.load(i + 1);
     }
+    _lastBackup = await BackupService.last();
     if (mounted) setState(() {});
   }
 
@@ -99,7 +101,30 @@ class _ProfilePageState extends State<ProfilePage> {
   void _say(String m) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(m)));
 
-  Future<void> _backup() async => _say(await BackupService.backup());
+  Future<void> _backup() async {
+    _say(await BackupService.backup());
+    await _load();
+  }
+
+  /// Shown when there is data and no backup in the last 7 days.
+  Widget _backupBanner() {
+    final t = _lastBackup;
+    final days = t == null ? null : DateTime.now().difference(t).inDays;
+    if (days != null && days < 7) return const SizedBox.shrink();
+    return Card(
+      color: Colors.orange.shade100,
+      child: ListTile(
+        leading: const Icon(Icons.backup_outlined),
+        title: Text(days == null
+            ? 'No backup yet'
+            : 'Last backup: $days days ago'),
+        subtitle: const Text(
+            'Save a backup so records survive a lost or reset phone.'),
+        trailing:
+            FilledButton(onPressed: _backup, child: const Text('Back up')),
+      ),
+    );
+  }
 
   Future<void> _restore() async {
     final (f, err) = await BackupService.read();
@@ -199,7 +224,10 @@ class _ProfilePageState extends State<ProfilePage> {
       ]),
       body: ListView(
         padding: const EdgeInsets.all(16),
-        children: [for (var i = 0; i < _shown; i++) _card(i + 1, _profiles[i])],
+        children: [
+          if (_profiles.any((p) => p != null)) _backupBanner(),
+          for (var i = 0; i < _shown; i++) _card(i + 1, _profiles[i]),
+        ],
       ),
     );
   }

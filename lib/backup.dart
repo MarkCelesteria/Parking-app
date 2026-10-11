@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'db.dart';
 import 'profile.dart';
@@ -46,10 +47,19 @@ class BackupService {
         bytes: data,
         type: FileType.any,
       );
-      return path == null ? 'Backup cancelled' : 'Backup saved';
+      if (path == null) return 'Backup cancelled';
+      await (await SharedPreferences.getInstance())
+          .setInt('last_backup', now.millisecondsSinceEpoch);
+      return 'Backup saved';
     } catch (e) {
       return 'Backup failed: $e';
     }
+  }
+
+  /// When the last backup was saved (null = never).
+  static Future<DateTime?> last() async {
+    final ms = (await SharedPreferences.getInstance()).getInt('last_backup');
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
   static Future<(BackupFile?, String?)> read() async {
