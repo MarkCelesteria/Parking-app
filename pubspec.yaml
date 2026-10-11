@@ -47,6 +47,7 @@ dependencies:
   permission_handler: 11.4.0
   ed25519_edwards: ^0.3.2
   file_picker: 10.3.3
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

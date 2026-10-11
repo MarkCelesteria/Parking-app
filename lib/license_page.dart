@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'license.dart';
 
@@ -22,7 +23,7 @@ class _LicensePageState extends State<LicensePage> {
   bool _saved = false;
   String? _war;
 
-  static const _email = 'reymarkdegamo102@gmail.com';
+  static const _email = 'parkit.support@gmail.com';
 
   static const _benefits = [
     'Free bug fixes',
@@ -70,6 +71,45 @@ class _LicensePageState extends State<LicensePage> {
     if (err == null && (_st?.ok ?? false)) {
       _code.clear();
       widget.onValid?.call(context);
+    }
+  }
+
+  Future<void> _contact() async {
+    final r = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('Copy email'),
+              onTap: () => Navigator.pop(c, 'copy'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.email_outlined),
+              title: const Text('Send email'),
+              onTap: () => Navigator.pop(c, 'mail'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (r == null || !mounted) return;
+    if (r == 'copy') {
+      await Clipboard.setData(const ClipboardData(text: _email));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Email copied')));
+    } else {
+      final uri = Uri.parse('mailto:$_email'
+          '?subject=${Uri.encodeComponent('ParkIT license request')}'
+          '&body=${Uri.encodeComponent('Device ID: $_id')}');
+      final ok = await launchUrl(uri);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('No email app found')));
+      }
     }
   }
 
@@ -138,15 +178,11 @@ class _LicensePageState extends State<LicensePage> {
             child: ListTile(
               leading: const Icon(Icons.email_outlined),
               title: const Text('Contact'),
-              subtitle: const SelectableText(_email),
-              trailing: IconButton(
-                icon: const Icon(Icons.copy),
-                tooltip: 'Copy email',
-                onPressed: () =>
-                    Clipboard.setData(const ClipboardData(text: _email)),
-              ),
+              subtitle: const Text(_email),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _contact,
             ),
-          ),
+),
           const SizedBox(height: 16),
           const Text('Your Device ID (send this to get a license)'),
           Row(
