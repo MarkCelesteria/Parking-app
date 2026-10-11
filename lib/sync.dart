@@ -34,11 +34,15 @@ HostInfo? _parseHost(String endpointId, String nick) {
 /// Host: a Join that synced but has not pressed End sync yet.
 class OpenJoin {
   final String id, name, since; // since = first day seen open
-  const OpenJoin(this.id, this.name, this.since);
-  String encode() => '$id|$since|$name';
+  final int last; // ms of the last finished sync (0 = unknown)
+  const OpenJoin(this.id, this.name, this.since, [this.last = 0]);
+  String encode() => '$id|$since|$last|$name';
   static OpenJoin? parse(String s) {
     final p = s.split('|');
-    return p.length < 3 ? null : OpenJoin(p[0], p.sublist(2).join('|'), p[1]);
+    if (p.length < 3) return null;
+    final n = p.length >= 4 ? int.tryParse(p[2]) : null;
+    if (n != null) return OpenJoin(p[0], p.sublist(3).join('|'), p[1], n);
+    return OpenJoin(p[0], p.sublist(2).join('|'), p[1]); // old saved format
   }
 }
 
@@ -97,8 +101,9 @@ class SyncService {
     final old = openJoins.value.where((j) => j.id == s.peerId).firstOrNull;
     final l = openJoins.value.where((j) => j.id != s.peerId).toList();
     if (!s.exit) {
-      l.add(OpenJoin(
-          s.peerId, s.peerName, old?.since ?? AppDb.instance.today()));
+      l.add(OpenJoin(s.peerId, s.peerName,
+          old?.since ?? AppDb.instance.today(),
+          DateTime.now().millisecondsSinceEpoch));
     }
     await _saveOpen(l);
   }
@@ -524,6 +529,14 @@ class SyncService {
   }
 }
 
+String _when(int ms) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final t = DateTime.fromMillisecondsSinceEpoch(ms);
+  final day = '${t.year}-${two(t.month)}-${two(t.day)}';
+  final hm = '${two(t.hour)}:${two(t.minute)}';
+  return day == AppDb.instance.today() ? 'today $hm' : '$day $hm';
+}
+
 /// Host: opened from the sync icon. Syncing stays on until you press Stop.
 class HostSyncPage extends StatefulWidget {
   final Profile profile;
@@ -579,7 +592,9 @@ class _HostSyncPageState extends State<HostSyncPage> {
                   ListTile(
                     leading: const Icon(Icons.warning_amber),
                     title: Text("${j.name} hasn't exited the sync yet"),
-                    subtitle: Text('since ${j.since}'),
+                    subtitle: Text(j.last > 0
+                        ? 'Last sync ${_when(j.last)} · since ${j.since}'
+                        : 'since ${j.since}'),
                     trailing: IconButton(
                       icon: const Icon(Icons.close),
                       tooltip: 'Forget',

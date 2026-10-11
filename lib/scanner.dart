@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show Rect;
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -23,10 +24,30 @@ class PlateScanner {
     }
 
     final res = await _rec.processImage(img);
-    final lines = [
+    final all = [
       for (final b in res.blocks)
         for (final l in b.lines)
           if (area == null || area.contains(l.boundingBox.center)) l
+    ];
+
+    // ML Kit reports text direction in the camera's own frame: upright text is
+    // at -rotation. Text ~180 deg away from that is upside-down and reads as
+    // other characters, so drop it.
+    final rot = (m?.rotation.rawValue ?? 0) * math.pi / 180;
+    bool upright(TextLine l) {
+      final c = l.cornerPoints;
+      if (c.length < 2) return true;
+      final a = math.atan2(
+          (c[1].y - c[0].y).toDouble(), (c[1].x - c[0].x).toDouble());
+      var d = (a + rot) % (2 * math.pi); // 0 = upright
+      if (d > math.pi) d -= 2 * math.pi;
+      print('ANGLE ${l.text} diff=${d.toStringAsFixed(2)}');
+      return d.abs() < 1.0;
+    }
+
+    final lines = [
+      for (final l in all)
+        if (upright(l)) l
     ];
     for (final l in lines) {
       print('OCR: ${l.text}');
@@ -58,7 +79,7 @@ class PlateScanner {
 
     bool logo(TextElement e) {
       final t = normalizePlate(e.text);
-      if (t.length > 1 || !'O0Q1ILD'.contains(t.isEmpty ? '-' : t)) return t.isEmpty;
+      if (t.length > 1 || !'O0Q1ILDA'.contains(t.isEmpty ? '-' : t)) return t.isEmpty;
       final h = e.boundingBox.height;
       return h > mh * 1.3 ||
           h < mh * 0.7 ||

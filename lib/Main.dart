@@ -400,13 +400,13 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _scan() async {
     final plate = normalizePlate(_ctrl.text);
-    if (plate.length < 4) {
-      _toast('Enter a valid plate number');
+    if (plate.isEmpty) {
+      _toast('Enter a plate number');
       return;
     }
     _focus.unfocus();
     _alts = [];
-    final out = await AppDb.instance.scan(plate);
+    final out = await AppDb.instance.scan(plate, exact: true);
     _feedback(out.visit);
     _ctrl.clear();
     if (mounted) setState(() => _last = out);
@@ -642,8 +642,8 @@ class _HomePageState extends State<HomePage> {
     _hold();
     if (ok != true) return;
     final np = normalizePlate(plate.text);
-    if (np.length < 4) {
-      _toast('Enter a valid plate number');
+    if (np.isEmpty) {
+      _toast('Enter a plate number');
       return;
     }
     var cur = v;
@@ -786,8 +786,8 @@ class _HomePageState extends State<HomePage> {
     final v = _editing;
     if (v == null) return;
     final plate = normalizePlate(_ctrl.text);
-    if (plate.length < 4) {
-      _toast('Enter a valid plate number');
+    if (plate.isEmpty) {
+      _toast('Enter a plate number');
       return;
     }
     final fixed = await _fixPlate(v, plate);
@@ -852,23 +852,6 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            if (isHost)
-              ValueListenableBuilder<List<OpenJoin>>(
-                valueListenable: SyncService.instance.openJoins,
-                builder: (_, l, __) => l.isEmpty
-                    ? const SizedBox.shrink()
-                    : Card(
-                        color: Colors.orange.shade100,
-                        child: ListTile(
-                          leading: const Icon(Icons.warning_amber),
-                          title: Text(
-                              "${l.map((j) => j.name).join(', ')} ${l.length == 1 ? "hasn't" : "haven't"} exited the sync yet"),
-                          subtitle: const Text(
-                              'Ask them to tap End sync so no more data is added on other phones.'),
-                          onTap: _openSync,
-                        ),
-                      ),
-              ),
             InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () => setState(() => _camOn = !_camOn),

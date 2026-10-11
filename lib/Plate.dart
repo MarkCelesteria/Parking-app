@@ -7,7 +7,7 @@ const _d2l = {'0': 'O', '1': 'I', '5': 'S', '8': 'B', '2': 'Z', '6': 'G', '4': '
 
 // L = letter, D = digit
 const _carShapes = [
-  'LLLDDDD', 'LLLDDD', 'DDDDDD',
+  'LLLDDDD', 'LLLDDD', 'LLLDD', 'DDDDDD',
 ];
 const _motoShapes = [
   'DDDLLL', 'LDDDLL', 'LLDDDL', 'DLLLDD', 'LDDDDL',
@@ -115,7 +115,7 @@ String? matchPlateLogo(String s) {
   }
 
   tryIt(s); // as read (wins ties)
-  if (s.length > 4 && '1IL'.contains(s[3])) {
+  if (s.length > 4 && '1ILA'.contains(s[3])) {
     tryIt(s.replaceRange(3, 4, ''));
   }
   if (s.length > 4 && 'O0QD'.contains(s[s.length - 1])) {
