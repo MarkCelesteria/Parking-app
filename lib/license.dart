@@ -21,6 +21,7 @@ class LicenseStatus {
 /// where EXPIRY is yyyy-MM-dd (valid through that day) or PERM.
 class LicenseService {
   static String _why = '';
+  static String? _war;
   static Uint8List _unhex(String s) => Uint8List.fromList([
         for (var i = 0; i + 1 < s.length; i += 2)
           int.parse(s.substring(i, i + 2), radix: 16),
@@ -67,10 +68,11 @@ class LicenseService {
         return null;
       }
       final f = utf8.decode(payload).split('|');
-      if (f.length != 2 || f[0] != await deviceId()) {
+      if (f.length < 2 || f.length > 3 || f[0] != await deviceId()) {
         _why = 'Not for this device';
         return null;
       }
+      _war = f.length == 3 ? f[2] : null; // optional warranty end (yyyy-MM-dd)
       return f[1];
     } catch (e) {
       _why = 'Not accepted';
@@ -106,6 +108,13 @@ class LicenseService {
   }
 
   static Future<bool> valid() async => (await status()).ok;
+
+  /// Warranty end date (yyyy-MM-dd) of the saved license, or null if none.
+  static Future<String?> warrantyUntil() async {
+    final code = (await SharedPreferences.getInstance()).getString('license');
+    if (code == null || await _check(code) == null) return null;
+    return _war;
+  }
 
   /// Test only: removes the saved license.
   static Future<void> remove() async =>

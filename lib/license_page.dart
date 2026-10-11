@@ -20,6 +20,20 @@ class _LicensePageState extends State<LicensePage> {
   LicenseStatus? _st;
   String? _err;
   bool _saved = false;
+  String? _war;
+
+  static const _email = 'reymarkdegamo102@gmail.com';
+
+  static const _benefits = [
+    'Free bug fixes',
+    'Free updates',
+    'New features and upgrades at 50% off',
+    'One free phone switch or license re-issue (after a reinstall, or a broken phone with proof)',
+    'Help restoring your backup after a reinstall or phone change',
+    'Setup help (profile, rates, subscriptions, Host/Join sync)',
+    'Priority support',
+    'Free plate-format updates when a plate style fails to scan',
+  ];
 
   @override
   void initState() {
@@ -30,10 +44,12 @@ class _LicensePageState extends State<LicensePage> {
   Future<void> _load() async {
     final id = await LicenseService.deviceId();
     final st = await LicenseService.status();
+    final war = await LicenseService.warrantyUntil();
     if (mounted) {
       setState(() {
         _id = id;
         _st = st;
+        _war = war;
       });
     }
   }
@@ -57,6 +73,48 @@ class _LicensePageState extends State<LicensePage> {
     }
   }
 
+  Widget _warranty() {
+    final w = _war;
+    final end = w == null ? null : DateTime.tryParse(w);
+    final n = DateTime.now();
+    final left = end == null
+        ? 0
+        : end.difference(DateTime(n.year, n.month, n.day)).inDays + 1;
+    final valid = left > 0;
+    return Card(
+      child: ExpansionTile(
+        leading: Icon(Icons.shield_outlined,
+            color: valid ? Colors.green.shade700 : Colors.grey),
+        title: Text(end == null
+            ? 'No warranty'
+            : valid
+                ? 'Warranty until $w ($left day${left == 1 ? '' : 's'} left)'
+                : 'Warranty expired $w'),
+        subtitle: const Text('Tap to see what is included'),
+        children: [
+          for (final b in _benefits)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.check, size: 18),
+              title: Text(b),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Text(
+              end == null
+                  ? 'The warranty starts once you buy a license.'
+                  : 'These apply while the warranty is valid.',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: Colors.grey.shade600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final st = _st;
@@ -73,6 +131,20 @@ class _LicensePageState extends State<LicensePage> {
               ),
               title: Text(st?.text ?? '...'),
               subtitle: const Text('Host needs a license. Join works without one.'),
+            ),
+          ),
+          _warranty(),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.email_outlined),
+              title: const Text('Contact'),
+              subtitle: const SelectableText(_email),
+              trailing: IconButton(
+                icon: const Icon(Icons.copy),
+                tooltip: 'Copy email',
+                onPressed: () =>
+                    Clipboard.setData(const ClipboardData(text: _email)),
+              ),
             ),
           ),
           const SizedBox(height: 16),
