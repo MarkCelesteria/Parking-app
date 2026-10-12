@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'db.dart';
 import 'profile.dart';
 import 'expense.dart';
+import 'plate.dart';
 import 'visit_info.dart';
 import 'sync.dart';
 
@@ -107,7 +108,7 @@ class _StatsPageState extends State<StatsPage> {
         m = DateTime(m.year, m.month + 1, 1);
       }
       bool ok(String d) => d.compareTo(_rFrom!) >= 0 && d.compareTo(_rTo!) <= 0;
-      v = v.where((x) => ok(x.day)).toList();
+      v = v.where((e) => ok(e.day)).toList();
       s.removeWhere((k, _) => !ok(k));
       a.removeWhere((k, _) => !ok(k));
       x = x.where((r) => ok(r['day'] as String)).toList();
@@ -117,12 +118,21 @@ class _StatsPageState extends State<StatsPage> {
       a.addAll(await AppDb.instance.advInMonth(_month!));
       x = await AppDb.instance.extrasInMonth(_month!);
     }
-    if (mounted) setState(() { _v = v; _x = x; _sales = s; _adv = a; _sel = null; });
+    if (mounted) {
+      setState(() {
+        _v = v;
+        _x = x;
+        _sales = s;
+        _adv = a;
+        _sel = null;
+      });
+    }
   }
 
   Future<void> _pickRange() async {
     final names = _months.map((r) => r['m'] as String).toList()..sort();
-    final first = names.isEmpty ? DateTime(2020) : DateTime.parse('${names.first}-01');
+    final first =
+        names.isEmpty ? DateTime(2020) : DateTime.parse('${names.first}-01');
     final r = await showDateRangePicker(
       context: context,
       firstDate: first,
@@ -144,7 +154,8 @@ class _StatsPageState extends State<StatsPage> {
     final names = <String, double>{};
     final start = _u(_rFrom!);
     for (var i = 0; i < daily.length; i++) {
-      final day = start.add(Duration(days: i)).toIso8601String().substring(0, 10);
+      final day =
+          start.add(Duration(days: i)).toIso8601String().substring(0, 10);
       final c = _dayCost(day, daily[i]);
       fixed += c.fixed;
       pct += c.percent;
@@ -156,7 +167,8 @@ class _StatsPageState extends State<StatsPage> {
         .where((e) => e.percent && e.start.compareTo(_rTo!) <= 0)
         .fold<double>(0, (a, e) => a + e.value / 100);
     final be = (_p.pctAfterFixed || rate >= 1) ? fixed : fixed / (1 - rate);
-    return CostResult(fixed, pct, be, fixed / daily.length, names.entries.toList());
+    return CostResult(
+        fixed, pct, be, fixed / daily.length, names.entries.toList());
   }
 
   String _money(num x) => '₱${x.toStringAsFixed(0)}';
@@ -191,8 +203,26 @@ class _StatsPageState extends State<StatsPage> {
     return CostResult(fixed, base * pct, 0, fixed, items);
   }
 
+  /// Exempt on the day of the visit (permanent, or "until" not passed then).
+  bool _exempt(Visit v) {
+    final alts = lookalikes(v.plate);
+    for (final e in _p.exempt) {
+      final p = e.split('|');
+      if ((p.length < 2 || p[1].compareTo(v.day) >= 0) &&
+          alts.contains(p[0])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Covered by a subscription: marked paid at scan, never paid by hand.
+  bool _subbed(Visit v) =>
+      v.paidUntil > 0 && v.paidAt == null && v.amount == 0 && !_exempt(v);
+
   bool _unpaid(Visit v) =>
-      v.paidUntil == 0 || (v.day == AppDb.instance.today() && !v.paid);
+      !_exempt(v) &&
+      (v.paidUntil == 0 || (v.day == AppDb.instance.today() && !v.paid));
 
   Widget _card(String title, Widget child) => Card(
         margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
@@ -209,32 +239,76 @@ class _StatsPageState extends State<StatsPage> {
         ),
       );
 
-  Widget _big(String label, String value, {Color? color}) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label),
+  /// A collapsible group: title and amount always visible, details on tap.
+  Widget _group(String title, String value, List<Widget> rows,
+          {Color? color, String? subtitle}) =>
+      Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: 8),
+          title: Row(children: [
+            Expanded(child: Text(title)),
             Text(value,
                 style: TextStyle(
-                    fontSize: 30, fontWeight: FontWeight.bold, color: color)),
-          ],
+                    fontSize: 20, fontWeight: FontWeight.bold, color: color)),
+            const SizedBox(width: 4),
+          ]),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          children: rows,
         ),
       );
 
+  Widget _row(String label, String value,
+          {String sub = '', bool bold = false, Color? color}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Row(children: [
+          Expanded(
+              child: Text(label,
+                  style: TextStyle(
+                      fontWeight: bold ? FontWeight.bold : FontWeight.normal))),
+          if (sub.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Text(sub,
+                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+            ),
+          Text(value,
+              style: TextStyle(
+                  fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                  color: color)),
+        ]),
+      );
+
+  List<Widget> _rowsW(List<(String, String, double)> rows) => rows.isEmpty
+      ? [
+          const Padding(
+              padding: EdgeInsets.only(bottom: 8), child: Text('None'))
+        ]
+      : [for (final e in rows) _row(e.$1, _money(e.$3), sub: e.$2)];
+
   String _fmt(double x) => x >= 10 ? x.toStringAsFixed(0) : x.toStringAsFixed(1);
 
-  /// Earned split: one row per vehicle type "Car (12)", plus subscriptions.
-  /// [perDay] > 0 also shows the average per active day (month card).
-  Widget _split(List<Visit> vs, double subs, double adv,
-      {int perDay = 0, List<Map<String, Object?>> extras = const []}) {
+  String _tn(String k) => kVehicleTypes[k] ?? k;
+
+  /// Earned split. Regular, subscribed and exempt vehicles are kept apart,
+  /// extras are taken out of the vehicle rows, [perDay] > 0 shows the average.
+  List<(String, String, double)> _earnedRows(List<Visit> vs, double subs,
+      double adv, List<Map<String, Object?>> extras,
+      {int perDay = 0}) {
+    final reg = <String, int>{}, sub = <String, int>{}, ex = <String, int>{};
     final by = <String, double>{};
-    final cnt = <String, int>{};
     for (final v in vs) {
-      cnt[v.vtype] = (cnt[v.vtype] ?? 0) + 1;
+      if (_exempt(v)) {
+        ex[v.vtype] = (ex[v.vtype] ?? 0) + 1;
+      } else if (_subbed(v)) {
+        sub[v.vtype] = (sub[v.vtype] ?? 0) + 1;
+      } else {
+        reg[v.vtype] = (reg[v.vtype] ?? 0) + 1;
+      }
       if (v.amount > 0) by[v.vtype] = (by[v.vtype] ?? 0) + v.amount;
     }
-    // extras are inside the visit amounts: show them on their own rows instead
     final exType = <String, double>{};
     final exName = <String, (int, double)>{};
     for (final e in extras) {
@@ -244,44 +318,68 @@ class _StatsPageState extends State<StatsPage> {
       final o = exName[nm] ?? (0, 0.0);
       exName[nm] = (o.$1 + (e['n'] as int), o.$2 + s);
     }
-    // (label, avg per day, money)
-    final rows = [
-      for (final k in cnt.keys)
+    return [
+      for (final k in reg.keys)
         (
-          '${kVehicleTypes[k] ?? k} (${cnt[k]})',
-          perDay > 0 ? '${_fmt(cnt[k]! / perDay)}/day' : '',
+          '${_tn(k)} (${reg[k]})',
+          perDay > 0 ? '${_fmt(reg[k]! / perDay)}/day' : '',
           ((by[k] ?? 0.0) - (exType[k] ?? 0.0))
               .clamp(0.0, double.infinity)
               .toDouble(),
         ),
+      for (final k in sub.keys) ('Subscribed · ${_tn(k)} (${sub[k]})', '', 0.0),
+      for (final k in ex.keys) ('Exempt · ${_tn(k)} (${ex[k]})', '', 0.0),
       for (final e in exName.entries)
         ('${e.key} (${e.value.$1})', '', e.value.$2),
-      if (subs > 0) ('Subscriptions', '', subs),
+      if (subs > 0) ('Subscriptions sold', '', subs),
       if (adv != 0) ('Advance', '', adv),
     ];
-    if (rows.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        children: [
-          for (final e in rows)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(children: [
-                Expanded(child: Text(e.$1)),
-                if (e.$2.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Text(e.$2,
-                        style: const TextStyle(
-                            fontSize: 12, color: Colors.black54)),
-                  ),
-                Text(_money(e.$3)),
-              ]),
-            ),
-        ],
-      ),
-    );
+  }
+
+  /// Unpaid vehicles, one row per vehicle type.
+  List<(String, String, double)> _unpaidRows(List<Visit> un) {
+    final cnt = <String, int>{};
+    final money = <String, double>{};
+    for (final v in un) {
+      cnt[v.vtype] = (cnt[v.vtype] ?? 0) + 1;
+      money[v.vtype] = (money[v.vtype] ?? 0) + v.due;
+    }
+    return [
+      for (final k in cnt.keys) ('${_tn(k)} (${cnt[k]})', '', money[k] ?? 0.0),
+    ];
+  }
+
+  Widget _netRow(double net) => Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 4),
+        child: Row(children: [
+          const Expanded(child: Text('Net')),
+          Text(_money(net),
+              style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color:
+                      net >= 0 ? Colors.green.shade700 : Colors.red.shade700)),
+          const SizedBox(width: 28),
+        ]),
+      );
+
+  List<Widget> _expRows(CostResult c, double earned,
+      {bool month = false, int days = 0}) {
+    final net = earned - c.total;
+    return [
+      for (final e in c.items) _row(e.key, _money(e.value)),
+      if (month) ...[
+        _row('Net per active day', _money(days == 0 ? 0 : net / days),
+            bold: true),
+        _row('Fixed costs per day', _money(c.fixedPerDay), bold: true),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(c.breakEven > earned
+              ? 'Break-even: ${_money(c.breakEven - earned)} to go'
+              : 'Past break-even by ${_money(earned - c.breakEven)}'),
+        ),
+      ],
+    ];
   }
 
   Widget _hist(List<double> c) {
@@ -410,6 +508,9 @@ class _StatsPageState extends State<StatsPage> {
             ? _rangeCost(daily)
             : monthCosts(_p.expenses, _p.pctAfterFixed, _month!, earned))
         : null;
+    final green = Colors.green.shade700;
+    final red = Colors.red.shade700;
+    final orange = Colors.orange.shade800;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Statistics')),
@@ -434,7 +535,7 @@ class _StatsPageState extends State<StatsPage> {
                                     const Icon(Icons.warning_amber,
                                         color: Colors.orange),
                                     const SizedBox(width: 8),
-                                    Expanded( 
+                                    Expanded(
                                         child: Text(
                                             "${j.name} hasn't exited the sync yet · since ${j.since}")),
                                   ]),
@@ -443,58 +544,47 @@ class _StatsPageState extends State<StatsPage> {
                           ),
                         ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Wrap(spacing: 8, children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.event, size: 18),
+                      label: const Text('Choose date'),
+                      onPressed: _days.isEmpty ? null : _pickDay,
+                    ),
+                    if (_day != AppDb.instance.today())
+                      ActionChip(
+                        label: const Text('Today'),
+                        onPressed: () {
+                          _day = AppDb.instance.today();
+                          _loadDay();
+                        },
+                      ),
+                  ]),
+                ),
                 _card(
                   _day == AppDb.instance.today() ? 'Today · $_day' : _day,
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Wrap(spacing: 8, children: [
-                          ActionChip(
-                            avatar: const Icon(Icons.event, size: 18),
-                            label: const Text('Choose date'),
-                            onPressed: _days.isEmpty ? null : _pickDay,
-                          ),
-                          if (_day != AppDb.instance.today())
-                            ActionChip(
-                              label: const Text('Today'),
-                              onPressed: () {
-                                _day = AppDb.instance.today();
-                                _loadDay();
-                              },
-                            ),
-                        ]),
-                      ),
-                      _big('Earned', _money(dEarned),
-                          color: Colors.green.shade700),
-                      _split(_dv, _dSales, _dAdv, extras: _dx),
-                      _big('Unpaid', '${dUn.length} · ${_money(dUnMoney)}',
-                          color: Colors.red.shade700),
                       Text('${_dv.length} vehicles'),
-                      if (_dSales > 0)
-                        Text('Includes subscriptions ${_money(_dSales)}'),
+                      const SizedBox(height: 4),
+                      _group('Earned', _money(dEarned),
+                          _rowsW(_earnedRows(_dv, _dSales, _dAdv, _dx)),
+                          color: green),
+                      _group(
+                          'Unpaid',
+                          '${dUn.length} · ${_money(dUnMoney)}',
+                          _rowsW(_unpaidRows(dUn)),
+                          color: red),
                       if (dCost != null) ...[
-                        const Divider(),
-                        _big('Expenses', _money(dCost.total),
-                            color: Colors.orange.shade800),
-                        for (final e in dCost.items)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Row(children: [
-                              Expanded(child: Text(e.key)),
-                              Text(_money(e.value)),
-                            ]),
-                          ),
-                        if (dCost.items.isNotEmpty) const SizedBox(height: 8),
-                        _big('Net', _money(dEarned - dCost.total),
-                            color: dEarned - dCost.total >= 0
-                                ? Colors.green.shade700
-                                : Colors.red.shade700),
+                        _group('Expenses', _money(dCost.total),
+                            _expRows(dCost, dEarned),
+                            color: orange),
+                        _netRow(dEarned - dCost.total),
                       ],
                       if (!_p.hasPrice)
-                        const Text(
-                            'Set prices in the profile to track money.'),
+                        const Text('Set prices in the profile to track money.'),
                     ],
                   ),
                 ),
@@ -508,7 +598,8 @@ class _StatsPageState extends State<StatsPage> {
                         padding: const EdgeInsets.only(right: 8),
                         child: InputChip(
                           avatar: const Icon(Icons.date_range, size: 18),
-                          label: Text(_rFrom == null ? 'Range' : '$_rFrom → $_rTo'),
+                          label: Text(
+                              _rFrom == null ? 'Range' : '$_rFrom → $_rTo'),
                           selected: _rFrom != null,
                           onPressed: _pickRange,
                           onDeleted: _rFrom == null
@@ -540,44 +631,28 @@ class _StatsPageState extends State<StatsPage> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _big('Earned', _money(earned),
-                          color: Colors.green.shade700),
-                      _split(_v, sales, advTotal, perDay: days, extras: _x),
-                      _big('Average per active day',
-                          _money(days == 0 ? 0 : earned / days)),
-                      _big('Unpaid', '${un.length} · ${_money(unMoney)}',
-                          color: Colors.red.shade700),
                       Text('${_v.length} vehicles over $days days with data'),
-                      if (sales > 0)
-                        Text('Includes subscriptions ${_money(sales)}'),
+                      const SizedBox(height: 4),
+                      _group('Earned', _money(earned), [
+                        _row('Average per active day',
+                            _money(days == 0 ? 0 : earned / days),
+                            bold: true),
+                        ..._rowsW(_earnedRows(_v, sales, advTotal, _x,
+                            perDay: days)),
+                      ], color: green),
+                      _group(
+                          'Unpaid',
+                          '${un.length} · ${_money(unMoney)}',
+                          _rowsW(_unpaidRows(un)),
+                          color: red),
                       if (cost != null) ...[
-                        const Divider(),
-                        _big('Expenses', _money(cost.total),
-                            color: Colors.orange.shade800),
-                        for (final e in cost.items)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Row(children: [
-                              Expanded(child: Text(e.key)),
-                              Text(_money(e.value)),
-                            ]),
-                          ),
-                        if (cost.items.isNotEmpty) const SizedBox(height: 8),
-                        _big('Net', _money(earned - cost.total),
-                            color: earned - cost.total >= 0
-                                ? Colors.green.shade700
-                                : Colors.red.shade700),
-                        Text(
-                            'Net per active day: ${_money(days == 0 ? 0 : (earned - cost.total) / days)}'),
-                        Text(
-                            'Fixed costs: ${_money(cost.fixedPerDay)} per day'),
-                        Text(cost.breakEven > earned
-                            ? 'Break-even: ${_money(cost.breakEven - earned)} to go'
-                            : 'Past break-even by ${_money(earned - cost.breakEven)}'),
+                        _group('Expenses', _money(cost.total),
+                            _expRows(cost, earned, month: true, days: days),
+                            color: orange),
+                        _netRow(earned - cost.total),
                       ],
                       if (!_p.hasPrice)
-                        const Text(
-                            'Set prices in the profile to track money.'),
+                        const Text('Set prices in the profile to track money.'),
                     ],
                   ),
                 ),
