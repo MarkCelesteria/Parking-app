@@ -17,10 +17,13 @@ const kVehicleColors = <String, Color>{
 String _two(int n) => n.toString().padLeft(2, '0');
 
 /// Fee to charge right now for [v] (hourly: by time parked, else the price).
-double dueNow(Profile p, Visit v) => p.mode == PayMode.hours
-    ? p.feeFor(v.vtype,
-        ((DateTime.now().millisecondsSinceEpoch - v.scanAt) / 60000).ceil())
-    : p.priceFor(v.vtype);
+double dueNow(Profile p, Visit v) {
+  final q = p.forSection(v.section);
+  return p.mode == PayMode.hours
+      ? q.feeFor(v.vtype,
+          ((DateTime.now().millisecondsSinceEpoch - v.scanAt) / 60000).ceil())
+      : q.priceFor(v.vtype);
+}
 
 String hm(int ms) {
   final t = DateTime.fromMillisecondsSinceEpoch(ms);

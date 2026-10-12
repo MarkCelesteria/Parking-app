@@ -11,6 +11,7 @@ import 'plate.dart';
 import 'expenses_page.dart';
 import 'profile.dart';
 import 'subscription_page.dart';
+import 'sections_page.dart';
 import 'plates_page.dart';
 import 'extra_page.dart';
 
@@ -253,7 +254,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late final _tp = {
     for (final k in kVehicleTypes.keys)
       k: TextEditingController(text: () {
-        final v = widget.initial?.typePrices[k];
+        final i = widget.initial;
+        final v = (i != null && i.mode == PayMode.hours && !i.multiRate)
+            ? (i.typeRates[k]?.isNotEmpty == true
+                ? i.typeRates[k]!.first.price
+                : null)
+            : i?.typePrices[k];
         if (v == null) return '';
         return v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
       }()),
@@ -306,6 +312,96 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
 
   String _num(double v) =>
       v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
+
+  late bool _secOn = widget.initial?.sectionPricing ?? false;
+  late List<PriceSection> _secs = [...?widget.initial?.sections];
+
+  Future<void> _openSections() => Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (_) => SectionsPage(mode: _mode, sections: _secs)),
+      ).then((_) => setState(() {}));
+
+  // hourly, single rate: one length for every vehicle type
+  int get _hMin => _carRates.isNotEmpty ? _carRates.first.minutes : 60;
+  late final _hLen = TextEditingController(
+      text: '${_hMin % 60 == 0 ? _hMin ~/ 60 : _hMin}');
+  late String _hUnit = _hMin % 60 == 0 ? 'hour' : 'min';
+
+  int get _hMinutes {
+    final n = int.tryParse(_hLen.text.trim()) ?? 0;
+    return (n < 1 ? 1 : n) * (_hUnit == 'hour' ? 60 : 1);
+  }
+
+  double _pd(TextEditingController c) => double.tryParse(c.text.trim()) ?? 0;
+
+  /// Price fields -> rate ladder (when "Multiple rates" is turned on).
+  void _fieldsToLadder() {
+    final m = _hMinutes;
+    if (_carRates.isEmpty && _pd(_price) > 0) {
+      _carRates = [RateTier(m, _pd(_price))];
+    }
+    for (final e in _tp.entries) {
+      if (_pd(e.value) > 0 && (_trates[e.key] ?? []).isEmpty) {
+        _trates[e.key] = [RateTier(m, _pd(e.value))];
+      }
+    }
+  }
+
+  /// Rate ladder -> price fields (when "Multiple rates" is turned off).
+  void _ladderToFields() {
+    if (_carRates.isNotEmpty) {
+      final m = _carRates.first.minutes;
+      _price.text = _num(_carRates.first.price);
+      _hUnit = m % 60 == 0 ? 'hour' : 'min';
+      _hLen.text = '${m % 60 == 0 ? m ~/ 60 : m}';
+    }
+    for (final e in _tp.entries) {
+      final l = _trates[e.key];
+      if (l != null && l.isNotEmpty) e.value.text = _num(l.first.price);
+    }
+  }
+
+  /// Section pricing turned on: the original prices become Section 1.
+  void _seedSection1() {
+    if (_secs.isNotEmpty) return;
+    var price = _pd(_price);
+    var mins = _hMinutes;
+    final tp = <String, double>{
+      for (final e in _tp.entries)
+        if (_pd(e.value) > 0) e.key: _pd(e.value),
+    };
+    if (_mode == PayMode.hours && _multi) {
+      // a rate ladder can't live in a section: use its first rates
+      price = _carRates.isNotEmpty ? _carRates.first.price : 0;
+      mins = _carRates.isNotEmpty ? _carRates.first.minutes : 60;
+      tp
+        ..clear()
+        ..addAll({
+          for (final e in _trates.entries)
+            if (e.value.isNotEmpty) e.key: e.value.first.price,
+        });
+    }
+    if (price > 0 || tp.isNotEmpty) {
+      _secs.add(PriceSection(
+          id: 1, name: 'Section 1', price: price, typePrices: tp, minutes: mins));
+    }
+  }
+
+  /// Section pricing turned off: Section 1 goes back into the price fields.
+  void _section1ToFields() {
+    if (_secs.isEmpty || (_mode == PayMode.hours && _multi)) return;
+    final s = _secs.first;
+    _price.text = s.price > 0 ? _num(s.price) : '';
+    for (final e in _tp.entries) {
+      final p = s.typePrices[e.key];
+      e.value.text = p == null ? '' : _num(p);
+    }
+    if (_mode == PayMode.hours) {
+      _hUnit = s.minutes % 60 == 0 ? 'hour' : 'min';
+      _hLen.text = '${s.minutes % 60 == 0 ? s.minutes ~/ 60 : s.minutes}';
+    }
+  }
 
   String _rateText(RateTier r) => _multi
       ? '₱${_num(r.price)} · up to ${minText(r.minutes)}'
@@ -390,7 +486,13 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late String _keepUnit = _keepM % 12 == 0 ? 'years' : 'months';
 
   String _priceText() {
-    final p = widget.initial?.price ?? 0;
+    final i = widget.initial;
+    final p = (i != null &&
+            i.mode == PayMode.hours &&
+            !i.multiRate &&
+            i.rates.isNotEmpty)
+        ? i.rates.first.price
+        : i?.price ?? 0;
     if (p == 0) return '';
     return p == p.truncateToDouble() ? p.toInt().toString() : p.toString();
   }
@@ -485,13 +587,25 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     e.key: double.parse(e.value.text.trim()),
               },
         multiRate: hourly && _multi,
-        rates: hourly ? _carRates : const [],
-        typeRates: hourly
-            ? {
-                for (final e in _trates.entries)
-                  if (e.value.isNotEmpty) e.key: e.value
-              }
-            : const {},
+        rates: !hourly
+            ? const []
+            : _multi
+                ? _carRates
+                : (_pd(_price) > 0
+                    ? [RateTier(_hMinutes, _pd(_price))]
+                    : const []),
+        typeRates: !hourly
+            ? const {}
+            : _multi
+                ? {
+                    for (final e in _trates.entries)
+                      if (e.value.isNotEmpty) e.key: e.value
+                  }
+                : {
+                    for (final e in _tp.entries)
+                      if (_pd(e.value) > 0)
+                        e.key: [RateTier(_hMinutes, _pd(e.value))],
+                  },
         scanTime: hourly || _scanTime,
         paidTime: _paidTime,
         color: _color,
@@ -507,6 +621,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         subscription: _sub,
         subPlans: _plans,
         extraPay: _xp,
+        sectionPricing: _secOn,
+        sections: _secs,
         extras: _extras,
         keepMonths: (int.tryParse(_keep.text.trim()) ?? 1).clamp(1, 999).toInt() *
             (_keepUnit == 'years' ? 12 : 1),
@@ -549,42 +665,91 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             const SizedBox(height: 8),
             const Text(
                 'First scan = IN. Scan again to take OUT and get the price.'),
+            if (!_secOn) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final e in kVehicleTypes.entries)
-                  ChoiceChip(
-                    label: Text(e.value),
-                    selected: _rt == e.key,
-                    onSelected: (_) => setState(() => _rt = e.key),
-                  ),
-              ],
-            ),
-            if (_rt != 'car')
-              const Text('Empty = uses the Car rates',
-                  style: TextStyle(fontSize: 12)),
-            if (!_multi)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.schedule),
-                title: Text(_rates.isEmpty
-                    ? (_rt == 'car'
-                        ? 'No rate yet (time only). Tap to set'
-                        : 'Uses Car rates. Tap to set its own')
-                    : _rateText(_rates.first)),
-                subtitle: _rates.isEmpty
-                    ? null
-                    : const Text('Every started block is charged'),
-                trailing: const Icon(Icons.edit),
-                onTap: () => _editRate(_rates.isEmpty ? null : 0),
+            if (_multi) ...[
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final e in kVehicleTypes.entries)
+                    ChoiceChip(
+                      label: Text(e.value),
+                      selected: _rt == e.key,
+                      onSelected: (_) => setState(() => _rt = e.key),
+                    ),
+                ],
               ),
+              if (_rt != 'car')
+                const Text('Empty = uses the Car rates',
+                    style: TextStyle(fontSize: 12)),
+            ] else ...[
+              Wrap(
+                spacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('Charge per'),
+                  SizedBox(
+                    width: 64,
+                    child: TextField(
+                      controller: _hLen,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    ),
+                  ),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 'min', label: Text('Min')),
+                      ButtonSegment(value: 'hour', label: Text('Hours')),
+                    ],
+                    selected: {_hUnit},
+                    onSelectionChanged: (s) =>
+                        setState(() => _hUnit = s.first),
+                  ),
+                ],
+              ),
+              const Text('Every started block is charged',
+                  style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _price,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Default price per block ₱ (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text('Price per vehicle type (empty = default price)'),
+              const SizedBox(height: 8),
+              for (final e in kVehicleTypes.entries)
+                if (e.key != 'car')
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TextField(
+                      controller: _tp[e.key],
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: '${e.value} ₱',
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+              const Text('Car uses the default price.'),
+            ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Multiple rates'),
               subtitle: const Text('e.g. ₱10 up to 30 min, ₱15 up to 1 hour...'),
               value: _multi,
               onChanged: (v) => setState(() {
+                if (v) {
+                  _fieldsToLadder();
+                } else {
+                  _ladderToFields();
+                }
                 _multi = v;
                 if (v) {
                   for (final l in [_carRates, ..._trates.values]) {
@@ -618,6 +783,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     'After ${minText(_rates.last.minutes)}, ₱${_num(_rates.last.price)} is added for every extra ${minText(_rates.last.minutes)}.',
                     style: const TextStyle(fontSize: 12)),
             ],
+            ], // end of !_secOn
           ] else ...[
             if (_mode != PayMode.day) ...[
               const SizedBox(height: 12),
@@ -631,15 +797,18 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _price,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Default price per payment ₱ (optional)',
-                border: OutlineInputBorder(),
+            if (!_secOn) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _price,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Default price per payment ₱ (optional)',
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
+            ],
           ],
           const SizedBox(height: 8),
           SwitchListTile(
@@ -664,7 +833,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             value: _color,
             onChanged: (v) => setState(() => _color = v),
           ),
-          if (_mode != PayMode.hours) ...[
+          if (_mode != PayMode.hours && !_secOn) ...[
             const SizedBox(height: 16),
             const Text('Price per vehicle type (empty = default price)'),
             const SizedBox(height: 8),
@@ -684,6 +853,29 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 ),
             const Text('Car uses the default price.'),
           ],
+          SwitchListTile(
+            title: const Text('Multiple section pricing'),
+            subtitle: const Text(
+                'Each section has its own prices, chosen on the scan screen. Section 1 is your original price.'),
+            value: _secOn,
+            onChanged: (v) {
+              setState(() {
+                if (v) {
+                  _seedSection1();
+                } else {
+                  _section1ToFields();
+                }
+                _secOn = v;
+              });
+              if (v && _secs.isEmpty) _openSections();
+            },
+          ),
+          if (_secOn)
+            ListTile(
+              title: Text('Manage sections (${_secs.length})'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _openSections,
+            ),
           const SizedBox(height: 16),
           ExpansionTile(
             title: const Text('Advanced'),

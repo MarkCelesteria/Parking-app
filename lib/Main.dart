@@ -268,6 +268,14 @@ class _HomePageState extends State<HomePage> {
   ScanOutcome? _lastRaw;
   Timer? _lastTimer;
   List<String> _alts = [];
+  int _section = 0; // selected price section (tab above the camera)
+
+  int get _sec {
+    if (!_p.sectionPricing || _p.sections.isEmpty) return 0;
+    return _p.sections.any((s) => s.id == _section)
+        ? _section
+        : _p.sections.first.id;
+  }
   final _newVisit = <int>{}, _newVeh = <int>{}; // _newVeh: its vehicle was created by that scan
 
   ScanOutcome? get _last => _lastRaw;
@@ -407,7 +415,8 @@ class _HomePageState extends State<HomePage> {
     _focus.unfocus();
     _alts = [];
     if (_p.isJoin) SyncService.instance.resetAuto();
-    final out = await AppDb.instance.scan(plate, exact: true);
+    final out =
+        await AppDb.instance.scan(plate, exact: true, section: _sec);
     _feedback(out.visit);
     _ctrl.clear();
     if (mounted) setState(() => _last = out);
@@ -483,7 +492,7 @@ class _HomePageState extends State<HomePage> {
     _focus.unfocus();
     if (_p.isJoin) SyncService.instance.resetAuto();
     final had = await AppDb.instance.hasVehicle(plate);
-    final out = await AppDb.instance.scan(plate);
+    final out = await AppDb.instance.scan(plate, section: _sec);
     // picker: saved vehicles that look like the read, then the other readings
     final sim = await AppDb.instance.similarVehicles(plate);
     final all = <String>{...sim, plate, ...alts}..remove(out.visit.plate);
@@ -646,7 +655,7 @@ class _HomePageState extends State<HomePage> {
                         labelText: 'Amount paid ₱',
                         hintText: v.paid
                             ? null
-                            : 'Empty = ₱${_p.priceFor(type).toStringAsFixed(0)}'),
+                            : 'Empty = ₱${_p.forSection(v.section).priceFor(type).toStringAsFixed(0)}'),
                   ),
               ],
             ),
@@ -682,7 +691,9 @@ class _HomePageState extends State<HomePage> {
     if (type != cur.vtype) cur = await AppDb.instance.setVtype(cur, type);
     final t = amt.text.trim();
     final a = t.isEmpty
-        ? (paid && !cur.paid ? _p.priceFor(type) : cur.amount)
+        ? (paid && !cur.paid
+            ? _p.forSection(cur.section).priceFor(type)
+            : cur.amount)
         : (double.tryParse(t) ?? cur.amount);
     cur = await AppDb.instance.editPay(cur, paid, a);
     await _refresh();
@@ -879,6 +890,21 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
+            if (_p.sectionPricing && _p.sections.isNotEmpty)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final s in _p.sections)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(s.name),
+                        selected: _sec == s.id,
+                        onSelected: (_) => setState(() => _section = s.id),
+                      ),
+                    ),
+                ]),
+              ),
             InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () => setState(() => _camOn = !_camOn),

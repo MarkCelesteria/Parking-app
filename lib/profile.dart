@@ -43,6 +43,41 @@ class ExtraItem {
       ExtraItem((j['name'] as String?) ?? '', (j['price'] as num).toDouble());
 }
 
+/// One price section (e.g. "Section 1"): its own prices, picked on the scan screen.
+class PriceSection {
+  final int id;
+  final String name;
+  final double price; // default (Car) price
+  final Map<String, double> typePrices; // other vehicle types (empty = default)
+  final int minutes; // hourly: the length one price covers
+  const PriceSection({
+    required this.id,
+    required this.name,
+    this.price = 0,
+    this.typePrices = const {},
+    this.minutes = 60,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'price': price,
+        'typePrices': typePrices,
+        'minutes': minutes,
+      };
+
+  factory PriceSection.fromJson(Map<String, dynamic> j) => PriceSection(
+        id: j['id'] as int,
+        name: (j['name'] as String?) ?? '',
+        price: ((j['price'] as num?) ?? 0).toDouble(),
+        typePrices: {
+          for (final e in ((j['typePrices'] as Map?) ?? {}).entries)
+            e.key as String: (e.value as num).toDouble(),
+        },
+        minutes: (j['minutes'] as int?) ?? 60,
+      );
+}
+
 class SubPlan {
   final String name; // optional
   final int n; // length, counted in [unit]s
@@ -89,6 +124,8 @@ class Profile {
   final bool subscription;
   final List<SubPlan> subPlans;
   final bool extraPay;
+  final bool sectionPricing; // several price sections (tabs on the scan screen)
+  final List<PriceSection> sections;
   final List<ExtraItem> extras;
   final List<Expense> expenses;
   final int keepMonths; // months of data kept
@@ -118,6 +155,8 @@ class Profile {
     this.subscription = false,
     this.subPlans = const [],
     this.extraPay = false,
+    this.sectionPricing = false,
+    this.sections = const [],
     this.extras = const [],
     this.keepMonths = 1,
     this.multiRate = false,
@@ -157,11 +196,36 @@ class Profile {
   }
 
   bool get hasPrice =>
+      (sectionPricing &&
+          sections.any(
+              (s) => s.price > 0 || s.typePrices.values.any((p) => p > 0))) ||
       price > 0 ||
       typePrices.values.any((p) => p > 0) ||
       (mode == PayMode.hours &&
           (rates.any((r) => r.price > 0) ||
               typeRates.values.any((l) => l.any((r) => r.price > 0))));
+
+  /// This profile with the prices of section [id] (itself if none applies).
+  Profile forSection(int id) {
+    if (!sectionPricing || id == 0) return this;
+    final s = sections.where((x) => x.id == id).firstOrNull;
+    if (s == null) return this;
+    final hourly = mode == PayMode.hours;
+    return Profile.fromJson({
+      ...toJson(),
+      'price': hourly ? 0.0 : s.price,
+      'typePrices': hourly ? <String, double>{} : s.typePrices,
+      'multiRate': false,
+      'rates': [
+        if (hourly && s.price > 0) RateTier(s.minutes, s.price).toJson(),
+      ],
+      'typeRates': {
+        if (hourly)
+          for (final e in s.typePrices.entries)
+            if (e.value > 0) e.key: [RateTier(s.minutes, e.value).toJson()],
+      },
+    });
+  }
 
   /// Hourly fee for [mins] parked. Single rate: every started block is charged.
   /// Multiple rates: first rate that covers the time; past the last one, the
@@ -215,6 +279,8 @@ class Profile {
         'subscription': subscription,
         'subPlans': subPlans.map((s) => s.toJson()).toList(),
         'extraPay': extraPay,
+        'sectionPricing': sectionPricing,
+        'sections': sections.map((s) => s.toJson()).toList(),
         'extras': extras.map((e) => e.toJson()).toList(),
         'keepMonths': keepMonths,
         'camRes': camRes,
@@ -259,6 +325,11 @@ class Profile {
             SubPlan.fromJson(e as Map<String, dynamic>),
         ],
         extraPay: (j['extraPay'] as bool?) ?? false,
+        sectionPricing: (j['sectionPricing'] as bool?) ?? false,
+        sections: [
+          for (final e in ((j['sections'] as List?) ?? []))
+            PriceSection.fromJson(e as Map<String, dynamic>),
+        ],
         extras: [
           for (final e in ((j['extras'] as List?) ?? []))
             ExtraItem.fromJson(e as Map<String, dynamic>),

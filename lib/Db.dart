@@ -20,6 +20,7 @@ class Visit {
   final int owed; // OTHER unpaid visits of this vehicle
   final double owedAmt; // money owed for those, at the prices of their days
   final bool own; // created on THIS device (a Join may delete only these)
+  final int section; // price section it was scanned in (0 = none)
 
   const Visit({
     required this.id,
@@ -35,6 +36,7 @@ class Visit {
     this.owed = 0,
     this.owedAmt = 0,
     this.own = false,
+    this.section = 0,
   });
 
   bool get paid => paidUntil > DateTime.now().millisecondsSinceEpoch;
@@ -63,6 +65,7 @@ class Visit {
         owed: owed ?? this.owed,
         owedAmt: owedAmt ?? this.owedAmt,
         own: own,
+        section: section,
       );
 
   factory Visit.fromMap(Map<String, Object?> m) => Visit(
@@ -79,6 +82,7 @@ class Visit {
         owed: (m['owed'] as int?) ?? 0,
         owedAmt: ((m['owed_amt'] as num?) ?? 0).toDouble(),
         own: m['own'] == 1,
+        section: (m['section'] as int?) ?? 0,
       );
 }
 
@@ -129,6 +133,7 @@ class AppDb {
       own         INTEGER NOT NULL DEFAULT 0,
       updated_at  INTEGER NOT NULL,
       synced      INTEGER NOT NULL DEFAULT 0,
+      section     INTEGER NOT NULL DEFAULT 0,
       UNIQUE(vehicle_id, day)
     )
   ''';
@@ -137,7 +142,7 @@ class AppDb {
   // unpaid totals minus this visit itself.
   static const _sel =
       'SELECT v.id, ve.plate, v.day, v.scan_at, v.paid_at, v.paid_until, '
-      'v.amount, v.due, v.own, ve.color, ve.vtype, '
+      'v.amount, v.due, v.own, v.section, ve.color, ve.vtype, '
       'MAX(0, ve.owed_n - (CASE WHEN v.paid_until = 0 THEN 1 ELSE 0 END)) AS owed, '
       'MAX(0, ve.owed_amt - (CASE WHEN v.paid_until = 0 THEN v.due ELSE 0 END)) AS owed_amt '
       'FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id';
@@ -274,7 +279,7 @@ class AppDb {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 9,
+      version: 10,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -309,6 +314,12 @@ class AppDb {
         if (oldV < 4) await _backfillOwed(d);
         if (oldV < 7) await d.execute(_salesSql);
         if (oldV < 8) await d.execute(_advSql);
+        if (oldV < 10) {
+          try {
+            await d.execute(
+                'ALTER TABLE visits ADD COLUMN section INTEGER NOT NULL DEFAULT 0');
+          } catch (_) {}
+        }
         if (oldV < 9) await d.execute(_extraSql);
         if (oldV >= 3 && oldV < 6) {
           await d.execute(
@@ -351,7 +362,8 @@ class AppDb {
 
   /// Plate has a visit today -> return it; otherwise add one. The vehicle row
   /// (type/color/owed) is reused if the plate is known, and is covered if subscribed.
-  Future<ScanOutcome> scan(String plate, {bool exact = false}) async {
+  Future<ScanOutcome> scan(String plate,
+      {bool exact = false, int section = 0}) async {
     final d = await _database;
     final day = today();
     final alts = exact ? [plate] : lookalikes(plate);
@@ -422,9 +434,10 @@ class AppDb {
       }
     }
     final due = (until == 0 && _profile.mode != PayMode.hours)
-        ? _profile.priceFor(vtype)
+        ? _profile.forSection(section).priceFor(vtype)
         : 0.0;
     final id = await d.insert('visits', {
+      'section': section,
       'vehicle_id': vid,
       'day': day,
       'scan_at': now,
@@ -447,6 +460,7 @@ class AppDb {
         owed: owed,
         owedAmt: owedAmt,
         own: true,
+        section: section,
       ));
       return ScanOutcome(nv, isNew: true);
     }
@@ -463,6 +477,7 @@ class AppDb {
         owed: owed,
         owedAmt: owedAmt,
         own: true,
+        section: section,
       ),
       isNew: true,
     );
@@ -488,8 +503,8 @@ class AppDb {
     final mins = ((now - v.scanAt) / 60000).ceil();
     final fee = price ??
         (pr.mode == PayMode.hours
-            ? pr.feeFor(v.vtype, mins)
-            : pr.priceFor(v.vtype));
+            ? pr.forSection(v.section).feeFor(v.vtype, mins)
+            : pr.forSection(v.section).priceFor(v.vtype));
     final amount = v.amount + fee;
     final before = await d.query('visits',
         columns: ['vehicle_id', 'paid_until', 'due'],
@@ -547,6 +562,7 @@ class AppDb {
       owed: v.owed,
       owedAmt: v.owedAmt,
       own: v.own,
+      section: v.section,
     );
   }
 
@@ -756,7 +772,7 @@ class AppDb {
         limit: 1);
     var due = v.due;
     if (cur.isNotEmpty && cur.first['paid_until'] == 0 && v.day == today()) {
-      due = _profile.priceFor(t);
+      due = _profile.forSection(v.section).priceFor(t);
       final old = (cur.first['due'] as num).toDouble();
       await d.update('visits', {'due': due}, where: 'id = ?', whereArgs: [v.id]);
       await _owe(d, cur.first['vehicle_id'] as int, 0, due - old);
