@@ -181,6 +181,7 @@ class AppDb {
         await t.delete('subs', where: 'until < ?', whereArgs: [cutMs]);
         await t.delete('sub_sales', where: 'day < ?', whereArgs: [cutDay]);
         await t.delete('adv_sales', where: 'day < ?', whereArgs: [cutDay]);
+        await t.delete('extra_sales', where: 'day < ?', whereArgs: [cutDay]);
       });
     }
     await sp.setString(key, ym);
@@ -258,11 +259,22 @@ class AppDb {
     )
   ''';
 
+  static const _extraSql = '''
+    CREATE TABLE IF NOT EXISTS extra_sales (
+      id     INTEGER PRIMARY KEY AUTOINCREMENT,
+      plate  TEXT NOT NULL,
+      day    TEXT NOT NULL,
+      vtype  TEXT NOT NULL,
+      name   TEXT NOT NULL,
+      amount REAL NOT NULL
+    )
+  ''';
+
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 8,
+      version: 9,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -297,6 +309,7 @@ class AppDb {
         if (oldV < 4) await _backfillOwed(d);
         if (oldV < 7) await d.execute(_salesSql);
         if (oldV < 8) await d.execute(_advSql);
+        if (oldV < 9) await d.execute(_extraSql);
         if (oldV >= 3 && oldV < 6) {
           await d.execute(
               'ALTER TABLE vehicles ADD COLUMN advance REAL NOT NULL DEFAULT 0');
@@ -311,6 +324,7 @@ class AppDb {
         await d.execute(_visitsSql('visits'));
         await d.execute(_salesSql);
         await d.execute(_advSql);
+        await d.execute(_extraSql);
         await d.execute('CREATE INDEX idx_visits_day ON visits(day)');
         await d.execute('''
           CREATE TABLE subs (
@@ -751,9 +765,16 @@ class AppDb {
     return v.copyWith(vtype: t, due: due);
   }
 
-  Future<Visit> addExtra(Visit v, double x) async {
+  Future<Visit> addExtra(Visit v, double x, {String name = 'Extra'}) async {
     final d = await _database;
     final amount = v.amount + x;
+    await d.insert('extra_sales', {
+      'plate': v.plate,
+      'day': v.day,
+      'vtype': v.vtype,
+      'name': name,
+      'amount': x,
+    });
     await d.update(
       'visits',
       {'amount': amount, 'updated_at': _now(), 'synced': 0},
@@ -907,6 +928,9 @@ class AppDb {
         [id]);
     await _deleteVisit(id);
     if (pr.isNotEmpty) {
+      await d.delete('extra_sales',
+          where: 'plate = ? AND day = ?',
+          whereArgs: [pr.first['plate'], pr.first['day']]);
       await _pendingDel(pr.first['plate'] as String, pr.first['day'] as String);
     }
     return true;
@@ -1291,6 +1315,15 @@ class AppDb {
     return {
       for (final r in rows) r['day'] as String: (r['s'] as num).toDouble(),
     };
+  }
+
+  /// Extra payments of month [ym], grouped per day, name and vehicle type.
+  Future<List<Map<String, Object?>>> extrasInMonth(String ym) async {
+    final d = await _database;
+    return d.rawQuery(
+        'SELECT day, name, vtype, COUNT(*) AS n, SUM(amount) AS s '
+        'FROM extra_sales WHERE day LIKE ? GROUP BY day, name, vtype',
+        ['$ym-%']);
   }
 
   Future<int> subUntil(String plate) async {

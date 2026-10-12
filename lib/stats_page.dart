@@ -25,6 +25,9 @@ class _StatsPageState extends State<StatsPage> {
   double _dSales = 0, _dAdv = 0;
   Map<String, double> _adv = {};
   List<Visit> _dv = [];
+  late String _day = widget.day; // day shown in the day card
+  Set<String> _days = {}; // days that have data
+  List<Map<String, Object?>> _dx = [], _x = []; // extras: day card / month card
 
   Profile get _p => widget.profile;
 
@@ -39,15 +42,47 @@ class _StatsPageState extends State<StatsPage> {
     final names = m.map((r) => r['m'] as String).toList();
     final want = widget.day.substring(0, 7);
     _months = m;
-    _dv = await AppDb.instance.visitsOn(widget.day);
-    _dSales = (await AppDb.instance
-            .subSalesInMonth(widget.day.substring(0, 7)))[widget.day] ??
-        0;
-    _dAdv = (await AppDb.instance.advInMonth(want))[widget.day] ?? 0;
+    _days = (await AppDb.instance.daysWithData()).toSet();
+    await _loadDay();
     _month = names.contains(want)
         ? want
         : (names.isEmpty ? null : names.first);
     await _loadMonth();
+  }
+
+  Future<void> _loadDay() async {
+    final ym = _day.substring(0, 7);
+    final v = await AppDb.instance.visitsOn(_day);
+    final s = (await AppDb.instance.subSalesInMonth(ym))[_day] ?? 0.0;
+    final a = (await AppDb.instance.advInMonth(ym))[_day] ?? 0.0;
+    final x = (await AppDb.instance.extrasInMonth(ym))
+        .where((r) => r['day'] == _day)
+        .toList();
+    if (mounted) {
+      setState(() {
+        _dv = v;
+        _dSales = s;
+        _dAdv = a;
+        _dx = x;
+      });
+    }
+  }
+
+  Future<void> _pickDay() async {
+    if (_days.isEmpty) return;
+    final list = _days.toList()..sort();
+    final init = _days.contains(_day) ? _day : list.last;
+    final d = await showDatePicker(
+      context: context,
+      initialDate: DateTime.parse(init),
+      firstDate: DateTime.parse(list.first),
+      lastDate: DateTime.parse(list.last),
+      selectableDayPredicate: (x) =>
+          _days.contains(ymd(x.millisecondsSinceEpoch)),
+    );
+    if (d == null) return;
+    _day = ymd(d.millisecondsSinceEpoch);
+    await _loadDay();
   }
 
   DateTime _u(String d) => DateTime.parse('${d}T00:00:00Z');
@@ -56,6 +91,7 @@ class _StatsPageState extends State<StatsPage> {
 
   Future<void> _loadMonth() async {
     var v = <Visit>[];
+    var x = <Map<String, Object?>>[];
     final s = <String, double>{}, a = <String, double>{};
     if (_rFrom != null && _rTo != null) {
       var m = DateTime(int.parse(_rFrom!.substring(0, 4)),
@@ -67,18 +103,21 @@ class _StatsPageState extends State<StatsPage> {
         v += await AppDb.instance.visitsInMonth(ym);
         s.addAll(await AppDb.instance.subSalesInMonth(ym));
         a.addAll(await AppDb.instance.advInMonth(ym));
+        x += await AppDb.instance.extrasInMonth(ym);
         m = DateTime(m.year, m.month + 1, 1);
       }
       bool ok(String d) => d.compareTo(_rFrom!) >= 0 && d.compareTo(_rTo!) <= 0;
       v = v.where((x) => ok(x.day)).toList();
       s.removeWhere((k, _) => !ok(k));
       a.removeWhere((k, _) => !ok(k));
+      x = x.where((r) => ok(r['day'] as String)).toList();
     } else if (_month != null) {
       v = await AppDb.instance.visitsInMonth(_month!);
       s.addAll(await AppDb.instance.subSalesInMonth(_month!));
       a.addAll(await AppDb.instance.advInMonth(_month!));
+      x = await AppDb.instance.extrasInMonth(_month!);
     }
-    if (mounted) setState(() { _v = v; _sales = s; _adv = a; _sel = null; });
+    if (mounted) setState(() { _v = v; _x = x; _sales = s; _adv = a; _sel = null; });
   }
 
   Future<void> _pickRange() async {
@@ -187,12 +226,23 @@ class _StatsPageState extends State<StatsPage> {
 
   /// Earned split: one row per vehicle type "Car (12)", plus subscriptions.
   /// [perDay] > 0 also shows the average per active day (month card).
-  Widget _split(List<Visit> vs, double subs, double adv, {int perDay = 0}) {
+  Widget _split(List<Visit> vs, double subs, double adv,
+      {int perDay = 0, List<Map<String, Object?>> extras = const []}) {
     final by = <String, double>{};
     final cnt = <String, int>{};
     for (final v in vs) {
       cnt[v.vtype] = (cnt[v.vtype] ?? 0) + 1;
       if (v.amount > 0) by[v.vtype] = (by[v.vtype] ?? 0) + v.amount;
+    }
+    // extras are inside the visit amounts: show them on their own rows instead
+    final exType = <String, double>{};
+    final exName = <String, (int, double)>{};
+    for (final e in extras) {
+      final s = (e['s'] as num).toDouble();
+      final t = e['vtype'] as String, nm = e['name'] as String;
+      exType[t] = (exType[t] ?? 0) + s;
+      final o = exName[nm] ?? (0, 0.0);
+      exName[nm] = (o.$1 + (e['n'] as int), o.$2 + s);
     }
     // (label, avg per day, money)
     final rows = [
@@ -200,8 +250,12 @@ class _StatsPageState extends State<StatsPage> {
         (
           '${kVehicleTypes[k] ?? k} (${cnt[k]})',
           perDay > 0 ? '${_fmt(cnt[k]! / perDay)}/day' : '',
-          by[k] ?? 0.0,
+          ((by[k] ?? 0.0) - (exType[k] ?? 0.0))
+              .clamp(0.0, double.infinity)
+              .toDouble(),
         ),
+      for (final e in exName.entries)
+        ('${e.key} (${e.value.$1})', '', e.value.$2),
       if (subs > 0) ('Subscriptions', '', subs),
       if (adv != 0) ('Advance', '', adv),
     ];
@@ -342,7 +396,7 @@ class _StatsPageState extends State<StatsPage> {
         _dv.fold<double>(0, (a, v) => a + v.amount) + _dSales + _dAdv;
     final dUn = _dv.where(_unpaid).toList();
     final dUnMoney = dUn.fold<double>(0, (a, v) => a + v.due);
-    final dCost = _p.revenue ? _dayCost(widget.day, dEarned) : null;
+    final dCost = _p.revenue ? _dayCost(_day, dEarned) : null;
     for (final v in _v) {
       final d = idx(v.day);
       if (d >= 0 && d < dim) daily[d] += v.amount;
@@ -390,15 +444,31 @@ class _StatsPageState extends State<StatsPage> {
                         ),
                 ),
                 _card(
-                  widget.day == AppDb.instance.today()
-                      ? 'Today · ${widget.day}'
-                      : widget.day,
+                  _day == AppDb.instance.today() ? 'Today · $_day' : _day,
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Wrap(spacing: 8, children: [
+                          ActionChip(
+                            avatar: const Icon(Icons.event, size: 18),
+                            label: const Text('Choose date'),
+                            onPressed: _days.isEmpty ? null : _pickDay,
+                          ),
+                          if (_day != AppDb.instance.today())
+                            ActionChip(
+                              label: const Text('Today'),
+                              onPressed: () {
+                                _day = AppDb.instance.today();
+                                _loadDay();
+                              },
+                            ),
+                        ]),
+                      ),
                       _big('Earned', _money(dEarned),
                           color: Colors.green.shade700),
-                      _split(_dv, _dSales, _dAdv),
+                      _split(_dv, _dSales, _dAdv, extras: _dx),
                       _big('Unpaid', '${dUn.length} · ${_money(dUnMoney)}',
                           color: Colors.red.shade700),
                       Text('${_dv.length} vehicles'),
@@ -472,7 +542,7 @@ class _StatsPageState extends State<StatsPage> {
                     children: [
                       _big('Earned', _money(earned),
                           color: Colors.green.shade700),
-                      _split(_v, sales, advTotal, perDay: days),
+                      _split(_v, sales, advTotal, perDay: days, extras: _x),
                       _big('Average per active day',
                           _money(days == 0 ? 0 : earned / days)),
                       _big('Unpaid', '${un.length} · ${_money(unMoney)}',

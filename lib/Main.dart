@@ -567,7 +567,8 @@ class _HomePageState extends State<HomePage> {
       );
       _hold();
       if (it == null) return;
-      await _applyVisit(await AppDb.instance.addExtra(v, it.price));
+      await _applyVisit(
+          await AppDb.instance.addExtra(v, it.price, name: it.name));
       return;
     }
     final c = TextEditingController();
