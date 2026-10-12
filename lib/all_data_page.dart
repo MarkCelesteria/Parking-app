@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:pdf/pdf.dart' show PdfColor, PdfColors, PdfPageFormat;
+import 'package:pdf/pdf.dart' show PdfColor, PdfPageFormat;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
@@ -17,6 +17,7 @@ final _ink = PdfColor.fromHex('#263238');
 final _amber = PdfColor.fromHex('#FFA000');
 final _grey = PdfColor.fromHex('#78909C');
 final _soft = PdfColor.fromHex('#F4F6F8');
+final _headGray = PdfColor.fromHex('#E3E6E9');
 final _line = PdfColor.fromHex('#CFD8DC');
 final _green = PdfColor.fromHex('#2E7D32');
 final _red = PdfColor.fromHex('#C62828');
@@ -104,16 +105,17 @@ pw.Widget _grid(
     children: [
       pw.TableRow(
         repeat: true,
-        decoration: pw.BoxDecoration(color: _ink),
+        decoration: pw.BoxDecoration(color: _headGray),
         children: [
           for (var c = 0; c < head.length; c++)
-            cell(head[c], c, bold: true, color: PdfColors.white),
+            cell(head[c], c, bold: true, color: _ink),
         ],
       ),
       for (var r = 0; r < rows.length; r++)
         pw.TableRow(
-          decoration: (r.isOdd || (total && r == rows.length - 1))
-              ? pw.BoxDecoration(color: _soft)
+          decoration: (total && r == rows.length - 1)
+              ? pw.BoxDecoration(
+                  border: pw.Border(top: pw.BorderSide(color: _ink, width: 1)))
               : null,
           children: [
             for (var c = 0; c < head.length; c++)
