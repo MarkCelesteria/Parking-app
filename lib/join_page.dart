@@ -103,7 +103,7 @@ class _JoinPageState extends State<JoinPage> {
           const SizedBox(height: 12),
           ValueListenableBuilder<String>(
             valueListenable: SyncService.instance.status,
-            builder: (_, s, __) => Center(
+            builder: (_, s, _) => Center(
               child: Text(
                 _hosts.isEmpty
                     ? (s.isEmpty ? 'Searching for nearby hosts...' : s)

@@ -4,6 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'db.dart';
 import 'plate.dart';
@@ -32,6 +33,11 @@ class _ScanViewState extends State<ScanView> {
   int _lastMs = 0, _lastHit = 0, _pauseUntil = 0, _lastAccept = 0;
   String? _lastKey;
   String _msg = 'Starting camera...';
+  double _ar = switch (AppDb.instance.profile.camRes) {
+    'high' => 16 / 9,
+    _ => 4 / 3,
+  };
+  String get _arKey => 'scan_ar_${AppDb.instance.profile.camRes}';
 
   // Visible/scanned box as a fraction of the camera image.
   static const _bw = 0.85, _bh = 0.24;
@@ -48,7 +54,13 @@ class _ScanViewState extends State<ScanView> {
     super.initState();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _loadKnown();
+    _loadAr();
     _init();
+  }
+
+  Future<void> _loadAr() async {
+    final v = (await SharedPreferences.getInstance()).getDouble(_arKey);
+    if (v != null && mounted && _cam == null) setState(() => _ar = v);
   }
 
   Future<void> _loadKnown() async {
@@ -98,6 +110,8 @@ class _ScanViewState extends State<ScanView> {
         _cam = c;
         _msg = 'Point at a plate';
       });
+      SharedPreferences.getInstance()
+          .then((sp) => sp.setDouble(_arKey, c.value.aspectRatio));
       try {
         await c.setFlashMode(widget.torch ? FlashMode.torch : FlashMode.off);
       } catch (_) {}
@@ -256,11 +270,22 @@ class _ScanViewState extends State<ScanView> {
   Widget build(BuildContext context) {
     final c = _cam;
     if (c == null) {
-      return Container(
-        height: 90,
-        alignment: Alignment.center,
-        color: Colors.black12,
-        child: Text(_msg),
+      // same size as the real preview: 85% of the width, 24% of the image height
+      return LayoutBuilder(
+        builder: (_, bc) => Container(
+          width: bc.maxWidth * _bw,
+          height: bc.maxWidth * _bh * _ar,
+          padding: const EdgeInsets.all(8),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.black12,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(_msg,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis),
+        ),
       );
     }
     return ClipRRect(

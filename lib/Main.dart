@@ -919,8 +919,8 @@ class _HomePageState extends State<HomePage> {
             InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () => setState(() => _camOn = !_camOn),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+              child: SizedBox(
+                height: 48, // fixed, so the row doesn't grow when the torch button appears
                 child: Row(
                   children: [
                     Icon(_camOn ? Icons.videocam : Icons.videocam_off),

@@ -7,8 +7,8 @@ class SlimSwitch extends StatelessWidget {
   final ValueChanged<bool>? onChanged; // null = disabled
   const SlimSwitch({super.key, required this.value, required this.onChanged});
 
-  static const _w = 40.0; // track length
-  static const _h = 22.0; // track thickness
+  static const _w = 42.0; // track length
+  static const _h = 24.0; // track thickness
   static const _pad = 3.0; // gap between thumb and track edge
 
   @override

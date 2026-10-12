@@ -558,12 +558,6 @@ class HostSyncPage extends StatefulWidget {
 
 class _HostSyncPageState extends State<HostSyncPage> {
   @override
-  void initState() {
-    super.initState();
-    SyncService.instance.startHost(widget.profile);
-  }
-
-  @override
   Widget build(BuildContext context) {
     final s = SyncService.instance;
     return Scaffold(
