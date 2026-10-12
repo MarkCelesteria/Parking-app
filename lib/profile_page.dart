@@ -276,7 +276,6 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late String _camRes = widget.initial?.camRes ?? 'medium';
   late bool _cp = widget.initial?.customPay ?? false;
   late bool _adv = widget.initial?.advance ?? false;
-  late bool _sub = widget.initial?.subscription ?? false;
   late List<SubPlan> _plans = [...?widget.initial?.subPlans];
 
   Future<void> _openPlans() => Navigator.push(
@@ -737,11 +736,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     _commitSec();
     final name = _name.text.trim();
     final n = int.tryParse(_n.text.trim()) ?? 0;
-    final hourly = _mode == PayMode.hours;
+    final hourly = (widget.initial?.mode ?? _mode) == PayMode.hours;
     return Profile(
         slot: widget.slot,
         name: name,
-        mode: _mode,
+        mode: widget.initial?.mode ?? _mode,
         n: _mode == PayMode.day || hourly ? 1 : n,
         price: hourly ? 0 : double.tryParse(_price.text.trim()) ?? 0,
         typePrices: hourly
@@ -783,7 +782,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         camRes: _camRes,
         customPay: _cp,
         advance: _adv,
-        subscription: _sub,
+        subscription: _plans.isNotEmpty,
         subPlans: _plans,
         extraPay: _xp,
         sectionPricing: _secDay,
@@ -817,15 +816,26 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           const SizedBox(height: 16),
           const Text('Payment mode'),
           const SizedBox(height: 8),
-          SegmentedButton<PayMode>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: PayMode.day, label: Text('Per day')),
-              ButtonSegment(value: PayMode.hours, label: Text('Hourly')),
-            ],
-            selected: {_mode},
-            onSelectionChanged: (s) => setState(() => _mode = s.first),
-          ),
+          if (widget.initial == null)
+            SegmentedButton<PayMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: PayMode.day, label: Text('Per day')),
+                ButtonSegment(value: PayMode.hours, label: Text('Hourly')),
+              ],
+              selected: {_mode},
+              onSelectionChanged: widget.initial != null
+                  ? null
+                  : (s) => setState(() => _mode = s.first),
+            )
+          else
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.lock_outline),
+              title: Text(_mode == PayMode.hours ? 'Hourly' : 'Per day'),
+              subtitle: const Text(
+                  "Can't be changed after the profile is created. Create a new profile to use another mode."),
+            ),
           if (_mode == PayMode.hours) ...[
             const SizedBox(height: 8),
             const Text(
@@ -1039,139 +1049,162 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             title: const Text('Advanced'),
             initiallyExpanded: _rev,
             children: [
-              SwitchListTile(
-                title: const Text('Subscription'),
-                subtitle: const Text('Vehicles with a subscription don\'t pay'),
-                value: _sub,
-                onChanged: (v) {
-                  setState(() => _sub = v);
-                  if (v) _openPlans();
-                },
+              ExpansionTile(
+                leading: const Icon(Icons.payments_outlined),
+                title: const Text('Payments'),
+                children: [
+                  ListTile(
+                    title: Text('Subscriptions (${_plans.length})'),
+                    subtitle:
+                        const Text("Vehicles with a subscription don't pay"),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _openPlans,
+                  ),
+                  SwitchListTile(
+                    title: const Text('Advance payment'),
+                    subtitle:
+                        const Text("Scans use a vehicle's prepaid balance"),
+                    value: _adv,
+                    onChanged: (v) => setState(() => _adv = v),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Custom price on payment'),
+                    subtitle: const Text(
+                        'Shows a "Custom ₱" button to set the amount'),
+                    value: _cp,
+                    onChanged: (v) => setState(() => _cp = v),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Extra payment'),
+                    subtitle: const Text(
+                        'Shows an "Extra ₱" button with your own extra payments'),
+                    value: _xp,
+                    onChanged: (v) {
+                      setState(() => _xp = v);
+                      if (v) _openExtras();
+                    },
+                  ),
+                  if (_xp)
+                    ListTile(
+                      title: Text('Manage extra payments (${_extras.length})'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _openExtras,
+                    ),
+                ],
               ),
-              if (_sub)
-                ListTile(
-                  title: Text('Manage subscriptions (${_plans.length})'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _openPlans,
-                ),
-              SwitchListTile(
-                title: const Text('Advance payment'),
-                subtitle: const Text('Scans use a vehicle\'s prepaid balance'),
-                value: _adv,
-                onChanged: (v) => setState(() => _adv = v),
+              ExpansionTile(
+                leading: const Icon(Icons.verified_user_outlined),
+                title: const Text('Plate lists'),
+                children: [
+                  ListTile(
+                    title: Text('Exempt plates (${_ex.length})'),
+                    subtitle: const Text('Never charged'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _openExempt,
+                  ),
+                  ListTile(
+                    title: Text('Watch plates (${_wt.length})'),
+                    subtitle: const Text('Red warning when scanned'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _openWatch,
+                  ),
+                ],
               ),
-              SwitchListTile(
-                title: const Text('Custom price on payment'),
-                subtitle:
-                    const Text('Shows a "Custom ₱" button to set the amount'),
-                value: _cp,
-                onChanged: (v) => setState(() => _cp = v),
+              ExpansionTile(
+                leading: const Icon(Icons.qr_code_scanner),
+                title: const Text('Scanning'),
+                children: [
+                  SwitchListTile(
+                    title: const Text('Vibrate on scan'),
+                    subtitle: const Text('1 buzz paid · 2 unpaid · 3 watch plate'),
+                    value: _hap,
+                    onChanged: (v) => setState(() => _hap = v),
+                  ),
+                  ListTile(
+                    title: const Text('Camera resolution'),
+                    subtitle: const Text(
+                        'Lower is faster, higher reads small text better'),
+                    trailing: DropdownButton<String>(
+                      value: _camRes,
+                      items: const [
+                        DropdownMenuItem(value: 'low', child: Text('Low')),
+                        DropdownMenuItem(value: 'medium', child: Text('Medium')),
+                        DropdownMenuItem(value: 'high', child: Text('High')),
+                      ],
+                      onChanged: (v) => setState(() => _camRes = v ?? 'medium'),
+                    ),
+                  ),
+                ],
               ),
-              SwitchListTile(
-                title: const Text('Extra payment'),
-                subtitle: const Text(
-                    'Shows an "Extra ₱" button with your own extra payments'),
-                value: _xp,
-                onChanged: (v) {
-                  setState(() => _xp = v);
-                  if (v) _openExtras();
-                },
-              ),
-              if (_xp)
-                ListTile(
-                  title: Text('Manage extra payments (${_extras.length})'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _openExtras,
-                ),
-              SwitchListTile(
-                title: const Text('Vibrate on scan'),
-                subtitle: const Text('1 buzz paid · 2 unpaid · 3 watch plate'),
-                value: _hap,
-                onChanged: (v) => setState(() => _hap = v),
-              ),
-              ListTile(
-                title: Text('Exempt plates (${_ex.length})'),
-                subtitle: const Text('Never charged'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _openExempt,
-              ),
-              ListTile(
-                title: Text('Watch plates (${_wt.length})'),
-                subtitle: const Text('Red warning when scanned'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _openWatch,
-              ),
-              ListTile(
-                title: const Text('Camera resolution'),
-                subtitle: const Text('Lower is faster, higher reads small text better'),
-                trailing: DropdownButton<String>(
-                  value: _camRes,
-                  items: const [
-                    DropdownMenuItem(value: 'low', child: Text('Low')),
-                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
-                    DropdownMenuItem(value: 'high', child: Text('High')),
-                  ],
-                  onChanged: (v) => setState(() => _camRes = v ?? 'medium'),
-                ),
-              ),
-              ListTile(
-                title: const Text('Keep data for'),
-                subtitle: const Text('Older data is deleted once a month'),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 48,
-                      child: TextField(
-                        controller: _keep,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              ExpansionTile(
+                leading: const Icon(Icons.bar_chart),
+                title: const Text('Data & revenue'),
+                initiallyExpanded: _rev,
+                children: [
+                  ListTile(
+                    title: const Text('Keep data for'),
+                    subtitle: const Text('Older data is deleted once a month'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 48,
+                          child: TextField(
+                            controller: _keep,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        DropdownButton<String>(
+                          value: _keepUnit,
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'months', child: Text('months')),
+                            DropdownMenuItem(
+                                value: 'years', child: Text('years')),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _keepUnit = v ?? 'months'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Enable total revenue'),
+                    subtitle: const Text('Track expenses like rent'),
+                    value: _rev,
+                    onChanged: (v) => setState(() => _rev = v),
+                  ),
+                  if (_rev) ...[
+                    ListTile(
+                      title: const Text('Expenses'),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.add),
+                        onPressed: () => _editExpense(null),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    DropdownButton<String>(
-                      value: _keepUnit,
-                      items: const [
-                        DropdownMenuItem(value: 'months', child: Text('months')),
-                        DropdownMenuItem(value: 'years', child: Text('years')),
-                      ],
-                      onChanged: (v) => setState(() => _keepUnit = v ?? 'months'),
+                    for (var i = 0; i < _exp.length; i++)
+                      ListTile(
+                        title: Text(_exp[i].name),
+                        subtitle: Text(expenseLabel(_exp[i])),
+                        onTap: () => _editExpense(i),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => setState(() => _exp.removeAt(i)),
+                        ),
+                      ),
+                    SwitchListTile(
+                      title: const Text('Percentage after fixed costs'),
+                      subtitle: const Text('Off = percentage of gross revenue'),
+                      value: _after,
+                      onChanged: (v) => setState(() => _after = v),
                     ),
                   ],
-                ),
+                ],
               ),
-              const Divider(),
-              SwitchListTile(
-                title: const Text('Enable total revenue'),
-                subtitle: const Text('Track expenses like rent'),
-                value: _rev,
-                onChanged: (v) => setState(() => _rev = v),
-              ),
-              if (_rev) ...[
-                ListTile(
-                  title: const Text('Expenses'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.add),
-                    onPressed: () => _editExpense(null),
-                  ),
-                ),
-                for (var i = 0; i < _exp.length; i++)
-                  ListTile(
-                    title: Text(_exp[i].name),
-                    subtitle: Text(expenseLabel(_exp[i])),
-                    onTap: () => _editExpense(i),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => setState(() => _exp.removeAt(i)),
-                    ),
-                  ),
-                SwitchListTile(
-                  title: const Text('Percentage after fixed costs'),
-                  subtitle: const Text('Off = percentage of gross revenue'),
-                  value: _after,
-                  onChanged: (v) => setState(() => _after = v),
-                ),
-              ],
             ],
           ),
           const SizedBox(height: 16),

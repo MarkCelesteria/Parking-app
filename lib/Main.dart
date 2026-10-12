@@ -50,7 +50,17 @@ class ParkingApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'ParkIT',
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+      theme: ThemeData(
+        colorSchemeSeed: Colors.indigo,
+        useMaterial3: true,
+        // slimmer rows for every switch / list tile
+        listTileTheme: const ListTileThemeData(
+          visualDensity: VisualDensity(vertical: -2),
+        ),
+        switchTheme: const SwitchThemeData(
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
       home: const ModePage(),
     );
   }
