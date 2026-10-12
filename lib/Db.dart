@@ -6,6 +6,13 @@ import 'package:sqflite/sqflite.dart';
 import 'plate.dart';
 import 'profile.dart';
 
+DateTime _addMonths(DateTime b, int n) {
+  final y = b.year + (b.month - 1 + n) ~/ 12;
+  final m = (b.month - 1 + n) % 12 + 1;
+  final last = DateTime(y, m + 1, 0).day;
+  return b.day > last ? DateTime(y, m + 1, 1) : DateTime(y, m, b.day);
+}
+
 class Visit {
   final int id;
   final String plate;
@@ -1099,6 +1106,13 @@ class AppDb {
         'v.paid_at, v.paid_until, v.amount, v.due '
         'FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id WHERE $where',
         args);
+    final xr = await d.rawQuery(
+        'SELECT plate, day, vtype, name, amount FROM extra_sales');
+    final xs = <String, List<Map<String, Object?>>>{};
+    for (final x in xr) {
+      (xs['${x['plate']}|${x['day']}'] ??= []).add(
+          {'v': x['vtype'], 'n': x['name'], 'a': x['amount']});
+    }
     final out = <Map<String, Object?>>[
       for (final r in rows)
         {
@@ -1112,6 +1126,7 @@ class AppDb {
           'pu': r['paid_until'],
           'a': r['amount'],
           'du': r['due'],
+          'x': xs['${r['plate']}|${r['day']}'] ?? const [],
         },
     ];
     final subs = await d.rawQuery('SELECT plate, until FROM subs WHERE $sw', sargs);
@@ -1205,6 +1220,32 @@ class AppDb {
         final rUntil = r['pu'] as int;
         final rAmt = (r['a'] as num).toDouble();
         final rDue = (r['du'] as num).toDouble();
+        final rx = (r['x'] as List?) ?? const [];
+        if (rx.isNotEmpty) {
+          var inTotal = 0.0;
+          for (final x in rx) {
+            inTotal += ((x as Map)['a'] as num).toDouble();
+          }
+          final have = (await t.rawQuery(
+                  'SELECT COALESCE(SUM(amount), 0) AS s FROM extra_sales '
+                  'WHERE plate = ? AND day = ?',
+                  [plate, day]))
+              .first['s'] as num;
+          if (inTotal > have.toDouble()) {
+            await t.delete('extra_sales',
+                where: 'plate = ? AND day = ?', whereArgs: [plate, day]);
+            for (final x in rx) {
+              final m = x as Map;
+              await t.insert('extra_sales', {
+                'plate': plate,
+                'day': day,
+                'vtype': (m['v'] as String?) ?? 'car',
+                'name': (m['n'] as String?) ?? 'Extra',
+                'amount': (m['a'] as num).toDouble(),
+              });
+            }
+          }
+        }
         final ex = await t.query('visits',
             where: 'vehicle_id = ? AND day = ?',
             whereArgs: [vid, day],
@@ -1312,6 +1353,15 @@ class AppDb {
         'UPDATE subs SET synced = 1 WHERE synced = 0 AND updated_at <= ?', [upTo]);
   }
 
+  /// Join: scans or deletes not yet sent to the Host.
+  Future<bool> hasUnsynced() async {
+    final d = await _database;
+    final r = await d.rawQuery('SELECT COUNT(*) FROM visits WHERE synced = 0');
+    final sp = await SharedPreferences.getInstance();
+    return (Sqflite.firstIntValue(r) ?? 0) > 0 ||
+        (sp.getStringList('pending_del') ?? const <String>[]).isNotEmpty;
+  }
+
   Future<Map<String, double>> subSalesInMonth(String ym) async {
     final d = await _database;
     final rows = await d.rawQuery(
@@ -1375,7 +1425,7 @@ class AppDb {
     final until =
         (unit == 'day'
                 ? DateTime(b.year, b.month, b.day + n)
-                : DateTime(b.year, b.month + n, b.day))
+                : _addMonths(b, n))
             .millisecondsSinceEpoch;
     await d.insert(
       'subs',

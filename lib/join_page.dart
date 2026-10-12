@@ -53,7 +53,33 @@ class _JoinPageState extends State<JoinPage> {
           const SnackBar(content: Text('Enter your username first')));
       return;
     }
-    (await SharedPreferences.getInstance()).setString('join_user', u);
+    final sp = await SharedPreferences.getInstance();
+    sp.setString('join_user', u);
+    final paired = sp.getString('paired_host');
+    if (paired != null && paired != h.key) {
+      await AppDb.instance.use(await ProfileStore.load(0) ?? Profile.join());
+      if (await AppDb.instance.hasUnsynced()) {
+        if (!mounted) return;
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (d) => AlertDialog(
+            title: const Text('Erase unsynced data?'),
+            content: Text(
+                'This phone has scans not sent to ${_pairedName ?? 'the previous host'} yet. Joining ${h.name} will erase them.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(d, false),
+                  child: const Text('Cancel')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(d, true),
+                  child: const Text('Erase and join')),
+            ],
+          ),
+        );
+        if (go != true) return;
+      }
+    }
+    if (!mounted) return;
     setState(() => _busy = h.endpointId);
     await SyncService.instance.stopDiscover();
     final ok = await SyncService.instance.joinSync(h);

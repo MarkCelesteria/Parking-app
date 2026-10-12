@@ -992,11 +992,14 @@ class _HomePageState extends State<HomePage> {
                   TextButton.icon(
                     icon: const Icon(Icons.list_alt),
                     label: const Text('View all data'),
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => AllDataPage(profile: _p)),
-                    ).then((_) { setState(() => _last = null); _refresh(); }),
+                    onPressed: () {
+                      setState(() => _camOn = false);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => AllDataPage(profile: _p)),
+                      ).then((_) { setState(() => _last = null); _refresh(); });
+                    },
                   ),
                 ],
               ),
