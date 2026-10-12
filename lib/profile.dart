@@ -133,6 +133,7 @@ class Profile {
   final List<RateTier> rates; // hourly rates (first = the single rate)
   final Map<String, List<RateTier>> typeRates; // own rates per vehicle type
   final String camRes; // camera resolution: low, medium, high
+  final bool pdfLogo; // logo on the PDF export
 
   const Profile({
     required this.slot,
@@ -163,6 +164,7 @@ class Profile {
     this.rates = const [],
     this.typeRates = const {},
     this.camRes = 'medium',
+    this.pdfLogo = true,
   });
 
   factory Profile.join() => const Profile(
@@ -284,6 +286,7 @@ class Profile {
         'extras': extras.map((e) => e.toJson()).toList(),
         'keepMonths': keepMonths,
         'camRes': camRes,
+        'pdfLogo': pdfLogo,
         'multiRate': multiRate,
         'rates': rates.map((r) => r.toJson()).toList(),
         'typeRates': {
@@ -336,6 +339,7 @@ class Profile {
         ],
         keepMonths: (j['keepMonths'] as int?) ?? 1,
         camRes: (j['camRes'] as String?) ?? 'medium',
+        pdfLogo: (j['pdfLogo'] as bool?) ?? true,
         multiRate: (j['multiRate'] as bool?) ?? false,
         rates: [
           for (final e in ((j['rates'] as List?) ?? []))

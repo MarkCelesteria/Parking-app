@@ -274,6 +274,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late Map<String, String> _wt = {...?widget.initial?.watch};
   late bool _hap = widget.initial?.haptic ?? true;
   late String _camRes = widget.initial?.camRes ?? 'medium';
+  late bool _pdfLogo = widget.initial?.pdfLogo ?? true;
   late bool _cp = widget.initial?.customPay ?? false;
   late bool _adv = widget.initial?.advance ?? false;
   late List<SubPlan> _plans = [...?widget.initial?.subPlans];
@@ -780,6 +781,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         watch: _wt,
         haptic: _hap,
         camRes: _camRes,
+        pdfLogo: _pdfLogo,
         customPay: _cp,
         advance: _adv,
         subscription: _plans.isNotEmpty,
@@ -1171,6 +1173,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                         ),
                       ],
                     ),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Logo on PDF export'),
+                    subtitle: const Text('Off = report without the ParkIT logo'),
+                    value: _pdfLogo,
+                    onChanged: (v) => setState(() => _pdfLogo = v),
                   ),
                   SwitchListTile(
                     title: const Text('Enable total revenue'),

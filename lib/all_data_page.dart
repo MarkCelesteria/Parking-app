@@ -1,14 +1,135 @@
 import 'package:flutter/material.dart';
-import 'package:pdf/pdf.dart' show PdfPageFormat;
+import 'package:pdf/pdf.dart' show PdfColor, PdfColors, PdfPageFormat;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import 'db.dart';
+import 'parkit_logo.dart';
 import 'plate.dart';
 import 'profile.dart';
 import 'visit_info.dart';
 import 'stats_page.dart';
 import 'vehicles_page.dart';
+
+// ------------------------------------------------------------------ PDF look
+
+final _ink = PdfColor.fromHex('#263238');
+final _amber = PdfColor.fromHex('#FFA000');
+final _grey = PdfColor.fromHex('#78909C');
+final _soft = PdfColor.fromHex('#F4F6F8');
+final _line = PdfColor.fromHex('#CFD8DC');
+final _green = PdfColor.fromHex('#2E7D32');
+final _red = PdfColor.fromHex('#C62828');
+
+const _mon = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+const _monFull = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/// 2026-10-05 -> "5 Oct 2026"
+String _nice(String d) =>
+    '${int.parse(d.substring(8, 10))} ${_mon[int.parse(d.substring(5, 7)) - 1]} ${d.substring(0, 4)}';
+
+/// 2026-10 -> "October 2026"
+String _monthName(String ym) =>
+    '${_monFull[int.parse(ym.substring(5, 7)) - 1]} ${ym.substring(0, 4)}';
+
+/// 1250 -> "1,250", 1250.5 -> "1,250.50"
+String _num(double x) {
+  final s = x.abs().toStringAsFixed(x == x.roundToDouble() ? 0 : 2);
+  final p = s.split('.');
+  final w = p[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+  return '${x < 0 ? '-' : ''}$w${p.length > 1 ? '.${p[1]}' : ''}';
+}
+
+// the standard PDF font has no peso sign, so amounts are written as PHP
+String _php(double x) => 'PHP ${_num(x)}';
+
+String _stamp() {
+  final n = DateTime.now();
+  String t(int x) => x.toString().padLeft(2, '0');
+  return '${n.day} ${_mon[n.month - 1]} ${n.year} ${t(n.hour)}:${t(n.minute)}';
+}
+
+PdfColor _statusColor(String s) => switch (s) {
+      'PAID' => _green,
+      'UNPAID' => _red,
+      _ => _grey,
+    };
+
+class _Col {
+  final String head;
+  final double flex;
+  final bool right;
+  final String Function(Visit) cell;
+  const _Col(this.head, this.flex, this.right, this.cell);
+}
+
+/// Table with a dark header row (repeated on every page) and zebra rows.
+/// [total] = the last row is a bold totals row.
+pw.Widget _grid(
+  List<String> head,
+  List<double> flex,
+  List<bool> right,
+  List<List<String>> rows, {
+  int statusCol = -1,
+  bool total = false,
+}) {
+  pw.Widget cell(String t, int c, {bool bold = false, PdfColor? color}) =>
+      pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+        child: pw.Text(
+          t,
+          textAlign: right[c] ? pw.TextAlign.right : pw.TextAlign.left,
+          style: pw.TextStyle(
+            fontSize: 9,
+            fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+            color: color,
+          ),
+        ),
+      );
+
+  return pw.Table(
+    columnWidths: {
+      for (var i = 0; i < flex.length; i++) i: pw.FlexColumnWidth(flex[i]),
+    },
+    border: pw.TableBorder(
+      horizontalInside: pw.BorderSide(color: _line, width: 0.5),
+      bottom: pw.BorderSide(color: _line, width: 0.5),
+    ),
+    children: [
+      pw.TableRow(
+        repeat: true,
+        decoration: pw.BoxDecoration(color: _ink),
+        children: [
+          for (var c = 0; c < head.length; c++)
+            cell(head[c], c, bold: true, color: PdfColors.white),
+        ],
+      ),
+      for (var r = 0; r < rows.length; r++)
+        pw.TableRow(
+          decoration: (r.isOdd || (total && r == rows.length - 1))
+              ? pw.BoxDecoration(color: _soft)
+              : null,
+          children: [
+            for (var c = 0; c < head.length; c++)
+              cell(
+                rows[r][c],
+                c,
+                bold: total && r == rows.length - 1,
+                color: c == statusCol ? _statusColor(rows[r][c]) : null,
+              ),
+          ],
+        ),
+    ],
+  );
+}
+
+// -------------------------------------------------------------------- page
 
 /// Host-only: records of ONE day at a time, with filters and plate search.
 class AllDataPage extends StatefulWidget {
@@ -37,6 +158,9 @@ class _AllDataPageState extends State<AllDataPage> {
     _load();
   }
 
+  void _toast(String m) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(m)));
+
   bool _match(Visit v) {
     if (_type != null && v.vtype != _type) return false;
     if (_p.isJoin && _unpaid && v.paid) return false;
@@ -63,32 +187,438 @@ class _AllDataPageState extends State<AllDataPage> {
     }
   }
 
-  Future<void> _exportPdf() async {
-    final doc = pw.Document();
-    final rows = _rows;
-    doc.addPage(pw.MultiPage(
-      build: (_) => [
-        pw.Text('${_p.name} - $_day (${rows.length} records)',
-            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-        pw.SizedBox(height: 8),
-        pw.TableHelper.fromTextArray(
-          headers: ['Plate', 'Details', 'Status'],
-          data: [
-            for (final v in rows)
-              [
-                v.plate,
-                visitInfo(v, _p).replaceAll('₱', 'P'),
-                v.paid ? 'PAID' : 'UNPAID',
-              ],
+  // ------------------------------------------------------------ PDF export
+
+  /// Exempt on the day of the visit (permanent, or "until" not passed then).
+  bool _exemptOn(Visit v) {
+    final alts = lookalikes(v.plate);
+    for (final e in _p.exempt) {
+      final p = e.split('|');
+      if ((p.length < 2 || p[1].compareTo(v.day) >= 0) &&
+          alts.contains(p[0])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _paidV(Visit v) =>
+      v.day == AppDb.instance.today() ? v.paid : v.paidUntil > 0;
+
+  bool _subbed(Visit v) =>
+      v.paidUntil > 0 && v.paidAt == null && v.amount == 0 && !_exemptOn(v);
+
+  String _status(Visit v) => _exemptOn(v)
+      ? 'EXEMPT'
+      : _subbed(v)
+          ? 'SUBSCRIBED'
+          : _paidV(v)
+              ? 'PAID'
+              : 'UNPAID';
+
+  /// yyyy-MM of every month from [a] to [b] (both yyyy-MM-dd).
+  Iterable<String> _months(String a, String b) sync* {
+    var m = DateTime(int.parse(a.substring(0, 4)), int.parse(a.substring(5, 7)), 1);
+    final end =
+        DateTime(int.parse(b.substring(0, 4)), int.parse(b.substring(5, 7)), 1);
+    while (!m.isAfter(end)) {
+      yield '${m.year}-${m.month.toString().padLeft(2, '0')}';
+      m = DateTime(m.year, m.month + 1, 1);
+    }
+  }
+
+  /// Asks: whole month, one day or a date range. Returns (from, to, label).
+  Future<(String, String, String)?> _pickPeriod() async {
+    if (_days.isEmpty) {
+      _toast('No records to export');
+      return null;
+    }
+    final list = _days.toList()..sort();
+    final first = DateTime.parse(list.first);
+    final last = DateTime.parse(list.last);
+    final how = await _choose('Export PDF', {
+      'month': const Row(children: [
+        Icon(Icons.calendar_month),
+        SizedBox(width: 12),
+        Text('Whole month'),
+      ]),
+      'day': const Row(children: [
+        Icon(Icons.today),
+        SizedBox(width: 12),
+        Text('One day'),
+      ]),
+      'range': const Row(children: [
+        Icon(Icons.date_range),
+        SizedBox(width: 12),
+        Text('Date range'),
+      ]),
+    });
+    if (how == null || !mounted) return null;
+
+    if (how == 'month') {
+      final months = await AppDb.instance.monthTotals();
+      if (!mounted) return null;
+      final ym = await showDialog<String>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          title: const Text('Choose month'),
+          children: [
+            for (final m in months)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(c, m['m'] as String),
+                child: Text(
+                    '${_monthName(m['m'] as String)}  (${m['n']} days)'),
+              ),
           ],
+        ),
+      );
+      if (ym == null) return null;
+      return ('$ym-01', '$ym-31', _monthName(ym));
+    }
+
+    if (how == 'day') {
+      final d = await showDatePicker(
+        context: context,
+        initialDate: DateTime.parse(_days.contains(_day) ? _day : list.last),
+        firstDate: first,
+        lastDate: last,
+        selectableDayPredicate: (x) =>
+            _days.contains(ymd(x.millisecondsSinceEpoch)),
+      );
+      if (d == null) return null;
+      final k = ymd(d.millisecondsSinceEpoch);
+      return (k, k, _nice(k));
+    }
+
+    var start = last.subtract(const Duration(days: 6));
+    if (start.isBefore(first)) start = first;
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: first,
+      lastDate: last,
+      initialDateRange: DateTimeRange(start: start, end: last),
+    );
+    if (r == null) return null;
+    final a = ymd(r.start.millisecondsSinceEpoch);
+    final b = ymd(r.end.millisecondsSinceEpoch);
+    return (a, b, a == b ? _nice(a) : '${_nice(a)} to ${_nice(b)}');
+  }
+
+  Future<void> _exportPdf() async {
+    final pick = await _pickPeriod();
+    if (pick == null || !mounted) return;
+    final (from, to, label) = pick;
+
+    final visits = <Visit>[];
+    final subs = <String, double>{}, adv = <String, double>{};
+    for (final ym in _months(from, to)) {
+      visits.addAll(await AppDb.instance.visitsInMonth(ym));
+      subs.addAll(await AppDb.instance.subSalesInMonth(ym));
+      adv.addAll(await AppDb.instance.advInMonth(ym));
+    }
+    bool inRange(String d) => d.compareTo(from) >= 0 && d.compareTo(to) <= 0;
+    visits.removeWhere((v) => !inRange(v.day));
+    subs.removeWhere((k, _) => !inRange(k));
+    adv.removeWhere((k, _) => !inRange(k));
+    if (visits.isEmpty) {
+      if (mounted) _toast('No records in this period');
+      return;
+    }
+    visits.sort((a, b) {
+      final c = a.day.compareTo(b.day);
+      return c != 0 ? c : a.scanAt.compareTo(b.scanAt);
+    });
+
+    final doc = await _buildPdf(label, visits, subs, adv);
+    await Printing.layoutPdf(
+      onLayout: (PdfPageFormat f) => doc.save(),
+      name: 'parkit_${label.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')}.pdf',
+    );
+  }
+
+  Future<pw.Document> _buildPdf(String label, List<Visit> visits,
+      Map<String, double> subs, Map<String, double> adv) async {
+    final logo = _p.pdfLogo
+        ? pw.MemoryImage(await parkitLogoPng(color: const Color(0xFF263238)))
+        : null;
+    final money = _p.hasPrice;
+    final isHours = _p.mode == PayMode.hours;
+
+    final status = {for (final v in visits) v.id: _status(v)};
+    final days = <String, List<Visit>>{};
+    for (final v in visits) {
+      (days[v.day] ??= []).add(v);
+    }
+    int count(String s) => visits.where((v) => status[v.id] == s).length;
+    final paidN = count('PAID');
+    final unpaidN = count('UNPAID');
+    final freeN = count('EXEMPT') + count('SUBSCRIBED');
+    final visitMoney = visits.fold<double>(0, (a, v) => a + v.amount);
+    final subMoney = subs.values.fold<double>(0, (a, b) => a + b);
+    final advMoney = adv.values.fold<double>(0, (a, b) => a + b);
+    final earned = visitMoney + subMoney + advMoney;
+    final owed = visits
+        .where((v) => status[v.id] == 'UNPAID')
+        .fold<double>(0, (a, v) => a + v.due);
+
+    // ---- pieces
+    pw.Widget stat(String t, String value, {PdfColor? color}) => pw.Expanded(
+          child: pw.Container(
+            height: 48,
+            padding: const pw.EdgeInsets.fromLTRB(10, 8, 8, 8),
+            decoration: pw.BoxDecoration(
+              color: _soft,
+              border: pw.Border(left: pw.BorderSide(color: _amber, width: 3)),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.FittedBox(
+                  fit: pw.BoxFit.scaleDown,
+                  alignment: pw.Alignment.centerLeft,
+                  child: pw.Text(t.toUpperCase(),
+                      style: pw.TextStyle(
+                          fontSize: 7, color: _grey, letterSpacing: 0.6)),
+                ),
+                pw.SizedBox(height: 4),
+                pw.FittedBox(
+                  fit: pw.BoxFit.scaleDown,
+                  alignment: pw.Alignment.centerLeft,
+                  child: pw.Text(value,
+                      style: pw.TextStyle(
+                          fontSize: 14,
+                          fontWeight: pw.FontWeight.bold,
+                          color: color ?? _ink)),
+                ),
+              ],
+            ),
+          ),
+        );
+
+    pw.Widget heading(String t) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 18, bottom: 6),
+          child: pw.Row(children: [
+            pw.Container(width: 3, height: 11, color: _amber),
+            pw.SizedBox(width: 6),
+            pw.Text(t,
+                style: pw.TextStyle(
+                    fontSize: 11,
+                    fontWeight: pw.FontWeight.bold,
+                    color: _ink)),
+          ]),
+        );
+
+    final boxes = <pw.Widget>[
+      stat('Records', '${visits.length}'),
+      stat('Paid', '$paidN', color: _green),
+      stat('Unpaid',
+          '$unpaidN${money && owed > 0 ? ' (${_php(owed)})' : ''}',
+          color: unpaidN > 0 ? _red : _ink),
+      if (freeN > 0) stat('Exempt / subscribed', '$freeN'),
+      if (money) stat('Earned', _php(earned)),
+    ];
+
+    // earnings breakdown (only when there is more than visit money)
+    final breakdown = <List<String>>[
+      ['Parking and extras', _num(visitMoney)],
+      if (subMoney != 0) ['Subscriptions sold', _num(subMoney)],
+      if (advMoney != 0) ['Advance payments (net)', _num(advMoney)],
+      ['Total earned', _num(earned)],
+    ];
+
+    // by vehicle type
+    final typeRows = <List<String>>[];
+    for (final e in kVehicleTypes.entries) {
+      final l = visits.where((v) => v.vtype == e.key).toList();
+      if (l.isEmpty) continue;
+      typeRows.add([
+        e.value,
+        '${l.length}',
+        if (money) _num(l.fold<double>(0, (a, v) => a + v.amount)),
+      ]);
+    }
+
+    // per day
+    final allDays = {...days.keys, ...subs.keys, ...adv.keys}.toList()..sort();
+    final dayRows = <List<String>>[];
+    for (final d in allDays) {
+      final l = days[d] ?? const <Visit>[];
+      int c(String s) => l.where((v) => status[v.id] == s).length;
+      final e = l.fold<double>(0, (a, v) => a + v.amount) +
+          (subs[d] ?? 0.0) +
+          (adv[d] ?? 0.0);
+      dayRows.add([
+        _nice(d),
+        '${l.length}',
+        '${c('PAID')}',
+        '${c('UNPAID')}',
+        '${c('EXEMPT') + c('SUBSCRIBED')}',
+        if (money) _num(e),
+      ]);
+    }
+    dayRows.add([
+      'Total',
+      '${visits.length}',
+      '$paidN',
+      '$unpaidN',
+      '$freeN',
+      if (money) _num(earned),
+    ]);
+
+    // record list
+    final multi = days.length > 1;
+    final cols = <_Col>[
+      if (multi) _Col('Date', 2.1, false, (v) => v.day),
+      _Col('Plate', 2.2, false, (v) => v.plate),
+      _Col('Type', 1.9, false, (v) => kVehicleTypes[v.vtype] ?? 'Car'),
+      if (_p.scanTime) _Col('In', 1.2, false, (v) => hm(v.scanAt)),
+      if (isHours) ...[
+        _Col('Out', 1.2, false,
+            (v) => v.paidAt != null && v.paidUntil > 0 ? hm(v.paidAt!) : '-'),
+        _Col(
+            'Time',
+            1.6,
+            false,
+            (v) => v.paidAt != null && v.paidUntil > 0
+                ? minText(((v.paidAt! - v.scanAt) / 60000)
+                    .ceil()
+                    .clamp(1, 1 << 30)
+                    .toInt())
+                : '-'),
+      ] else if (_p.paidTime)
+        _Col('Paid at', 1.3, false,
+            (v) => v.paidAt != null ? hm(v.paidAt!) : '-'),
+      if (money)
+        _Col('Amount', 1.5, true,
+            (v) => v.amount > 0 ? _num(v.amount) : '-'),
+      _Col('Status', 2.0, false, (v) => status[v.id]!),
+    ];
+    final recRows = [
+      for (final v in visits) [for (final c in cols) c.cell(v)],
+    ];
+
+    // ---- document
+    final doc = pw.Document(
+      title: '${logo == null ? _p.name : 'ParkIT'} report - $label',
+      author: logo == null ? _p.name : 'ParkIT',
+    );
+    doc.addPage(pw.MultiPage(
+      pageTheme: pw.PageTheme(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
+      ),
+      header: (_) => pw.Container(
+        margin: const pw.EdgeInsets.only(bottom: 14),
+        padding: const pw.EdgeInsets.only(bottom: 8),
+        decoration: pw.BoxDecoration(
+          border: pw.Border(bottom: pw.BorderSide(color: _amber, width: 2)),
+        ),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.center,
+          children: [
+            if (logo != null) ...[
+              pw.Image(logo, width: 34, height: 34),
+              pw.SizedBox(width: 8),
+            ],
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(logo != null ? 'ParkIT' : _p.name,
+                    style: pw.TextStyle(
+                        fontSize: 18,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _ink)),
+                pw.Text('PARKING REPORT',
+                    style: pw.TextStyle(
+                        fontSize: 7, color: _grey, letterSpacing: 1)),
+              ],
+            ),
+            pw.Spacer(),
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                if (logo != null)
+                  pw.Text(_p.name,
+                      style: pw.TextStyle(
+                          fontSize: 11,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _ink)),
+                pw.Text(label,
+                    style: pw.TextStyle(
+                        fontSize: logo != null ? 9 : 11, color: _grey)),
+              ],
+            ),
+          ],
+        ),
+      ),
+      footer: (c) => pw.Padding(
+        padding: const pw.EdgeInsets.only(top: 8),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text('Generated ${_stamp()}',
+                style: pw.TextStyle(fontSize: 8, color: _grey)),
+            pw.Text('Page ${c.pageNumber} of ${c.pagesCount}',
+                style: pw.TextStyle(fontSize: 8, color: _grey)),
+          ],
+        ),
+      ),
+      build: (_) => [
+        pw.Text(label,
+            style: pw.TextStyle(
+                fontSize: 22, fontWeight: pw.FontWeight.bold, color: _ink)),
+        pw.SizedBox(height: 2),
+        pw.Text(
+            '${visits.length} records on ${days.length} day${days.length == 1 ? '' : 's'}',
+            style: pw.TextStyle(fontSize: 10, color: _grey)),
+        pw.SizedBox(height: 12),
+        pw.Row(children: [
+          for (var i = 0; i < boxes.length; i++) ...[
+            if (i > 0) pw.SizedBox(width: 8),
+            boxes[i],
+          ],
+        ]),
+        if (money && breakdown.length > 2) ...[
+          heading('Earnings'),
+          pw.SizedBox(
+            width: 260,
+            child: _grid(['Source', 'PHP'], [3, 1.5], [false, true], breakdown,
+                total: true),
+          ),
+        ],
+        if (typeRows.length > 1) ...[
+          heading('By vehicle type'),
+          _grid(
+            ['Vehicle type', 'Records', if (money) 'PHP'],
+            [3, 1.5, if (money) 1.5],
+            [false, true, if (money) true],
+            typeRows,
+          ),
+        ],
+        if (allDays.length > 1) ...[
+          heading('Daily summary'),
+          _grid(
+            ['Date', 'Records', 'Paid', 'Unpaid', 'Exempt/Sub', if (money) 'PHP'],
+            [2.4, 1.2, 1, 1, 1.4, if (money) 1.6],
+            [false, true, true, true, true, if (money) true],
+            dayRows,
+            total: true,
+          ),
+        ],
+        heading('Records'),
+        _grid(
+          [for (final c in cols) c.head],
+          [for (final c in cols) c.flex],
+          [for (final c in cols) c.right],
+          recRows,
+          statusCol: cols.indexWhere((c) => c.head == 'Status'),
         ),
       ],
     ));
-    await Printing.layoutPdf(
-      onLayout: (PdfPageFormat f) => doc.save(),
-      name: 'parking_$_day.pdf',
-    );
+    return doc;
   }
+
+  // ------------------------------------------------------------------ rest
 
   Future<void> _pay(Visit v) async {
     double? price;
@@ -253,7 +783,7 @@ class _AllDataPageState extends State<AllDataPage> {
           IconButton(
             icon: const Icon(Icons.picture_as_pdf),
             tooltip: 'Export PDF',
-            onPressed: _rows.isEmpty ? null : _exportPdf,
+            onPressed: _exportPdf,
           ),
         ],
       ),

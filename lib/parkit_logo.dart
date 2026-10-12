@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 /// ParkIT logo: P (color -> amber pixel blend) inside amber scan corners.
@@ -103,4 +106,14 @@ class _LogoPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LogoPainter old) => old.color != color;
+}
+
+/// The logo as a transparent PNG (used in the PDF header).
+Future<Uint8List> parkitLogoPng(
+    {int px = 512, Color color = const Color(0xFF263238)}) async {
+  final rec = ui.PictureRecorder();
+  _LogoPainter(color).paint(ui.Canvas(rec), Size.square(px.toDouble()));
+  final img = await rec.endRecording().toImage(px, px);
+  final data = await img.toByteData(format: ui.ImageByteFormat.png);
+  return data!.buffer.asUint8List();
 }
