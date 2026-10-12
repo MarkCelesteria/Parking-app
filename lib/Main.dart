@@ -20,6 +20,7 @@ import 'plate.dart';
 import 'profile.dart';
 import 'profile_page.dart';
 import 'scan_view.dart';
+import 'slim_switch.dart';
 import 'sync.dart';
 import 'visit_info.dart';
 
@@ -650,7 +651,7 @@ class _HomePageState extends State<HomePage> {
                   ],
                   onChanged: (x) => set(() => type = x ?? type),
                 ),
-                SwitchListTile(
+                SlimSwitchTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Paid'),
                   value: paid,
@@ -931,7 +932,7 @@ class _HomePageState extends State<HomePage> {
                         onPressed: () => setState(() => _torch = !_torch),
                       ),
                     const Spacer(),
-                    Switch(
+                    SlimSwitch(
                       value: _camOn,
                       onChanged: (v) => setState(() { _camOn = v; if (!v) _last = null; }),
                     ),

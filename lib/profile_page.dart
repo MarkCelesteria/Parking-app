@@ -13,6 +13,7 @@ import 'profile.dart';
 import 'subscription_page.dart';
 import 'plates_page.dart';
 import 'extra_page.dart';
+import 'slim_switch.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -917,7 +918,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     ),
                   ),
             ],
-            SwitchListTile(
+            SlimSwitchTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Multiple rates'),
               subtitle: const Text('e.g. ₱10 up to 30 min, ₱15 up to 1 hour...'),
@@ -1008,7 +1009,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           ],
           const SizedBox(height: 8),
           if (_mode == PayMode.day || _mode == PayMode.hours)
-            SwitchListTile(
+            SlimSwitchTile(
               title: const Text('Multiple section pricing'),
               subtitle: const Text(
                   'Each section has its own prices, chosen on the scan screen. Section 1 is your original price.'),
@@ -1024,7 +1025,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 _secOn = v;
               }),
             ),
-          SwitchListTile(
+          SlimSwitchTile(
             title: const Text('Record scan time'),
             subtitle: _mode == PayMode.hours
                 ? const Text('Always on in hourly mode')
@@ -1034,14 +1035,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 ? null
                 : (v) => setState(() => _scanTime = v),
           ),
-          SwitchListTile(
+          SlimSwitchTile(
             title: Text(_mode == PayMode.hours
                 ? 'Record out time'
                 : 'Record payment time'),
             value: _paidTime,
             onChanged: (v) => setState(() => _paidTime = v),
           ),
-          SwitchListTile(
+          SlimSwitchTile(
             title: const Text('Vehicle color'),
             value: _color,
             onChanged: (v) => setState(() => _color = v),
@@ -1062,21 +1063,21 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _openPlans,
                   ),
-                  SwitchListTile(
+                  SlimSwitchTile(
                     title: const Text('Advance payment'),
                     subtitle:
                         const Text("Scans use a vehicle's prepaid balance"),
                     value: _adv,
                     onChanged: (v) => setState(() => _adv = v),
                   ),
-                  SwitchListTile(
+                  SlimSwitchTile(
                     title: const Text('Custom price on payment'),
                     subtitle: const Text(
                         'Shows a "Custom ₱" button to set the amount'),
                     value: _cp,
                     onChanged: (v) => setState(() => _cp = v),
                   ),
-                  SwitchListTile(
+                  SlimSwitchTile(
                     title: const Text('Extra payment'),
                     subtitle: const Text(
                         'Shows an "Extra ₱" button with your own extra payments'),
@@ -1116,7 +1117,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 leading: const Icon(Icons.qr_code_scanner),
                 title: const Text('Scanning'),
                 children: [
-                  SwitchListTile(
+                  SlimSwitchTile(
                     title: const Text('Vibrate on scan'),
                     subtitle: const Text('1 buzz paid · 2 unpaid · 3 watch plate'),
                     value: _hap,
@@ -1174,13 +1175,13 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                       ],
                     ),
                   ),
-                  SwitchListTile(
+                  SlimSwitchTile(
                     title: const Text('Logo on PDF export'),
                     subtitle: const Text('Off = report without the ParkIT logo'),
                     value: _pdfLogo,
                     onChanged: (v) => setState(() => _pdfLogo = v),
                   ),
-                  SwitchListTile(
+                  SlimSwitchTile(
                     title: const Text('Enable total revenue'),
                     subtitle: const Text('Track expenses like rent'),
                     value: _rev,
@@ -1204,7 +1205,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                           onPressed: () => setState(() => _exp.removeAt(i)),
                         ),
                       ),
-                    SwitchListTile(
+                    SlimSwitchTile(
                       title: const Text('Percentage after fixed costs'),
                       subtitle: const Text('Off = percentage of gross revenue'),
                       value: _after,

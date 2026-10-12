@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'plate.dart';
+import 'slim_switch.dart';
 
 /// Exempt plates (never charged, permanent or until a date) or watch plates
 /// (red warning with an optional reason). Edits the given list / map in
@@ -48,7 +49,7 @@ class _PlatesPageState extends State<PlatesPage> {
                 builder: (c2, set) => Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SwitchListTile(
+                    SlimSwitchTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Permanent'),
                       value: perm,
