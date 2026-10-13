@@ -52,7 +52,8 @@ String vehicleTypeOf(String plate) {
 
 /// The plate itself plus versions with one look-alike letter swapped (OCR mistakes).
 List<String> lookalikes(String p) {
-  const alt = {'M': 'WH', 'W': 'MH', 'H': 'MW', 'F': 'E', 'E': 'F', '1': '7', '7': '1', 'O': 'QD', 'Q': 'OD', 'D': 'OQ'};
+  const alt = {'M': 'WH', 'W': 'MH', 'H': 'MW', 'F': 'E', 'E': 'F', '1': '7', '7': '1', 'O': 'QD', 'Q': 'OD', 'D': 'OQ',
+    'V': 'Y', 'Y': 'V', 'S': '5', '5': 'S'};
   final out = <String>{p};
   for (var i = 0; i < p.length; i++) {
     final s = alt[p[i]];
@@ -72,7 +73,7 @@ List<String> lookalikes(String p) {
 /// Wider look-alike set, used only to suggest saved vehicles in the picker.
 List<String> confusables(String p) {
   const alt = {
-    'W': 'MVH', 'M': 'WVH', 'V': 'WM', 'H': 'MW',
+    'W': 'MVH', 'M': 'WVH', 'V': 'WMY', 'Y': 'V', 'H': 'MW',
     'O': 'Q', 'Q': 'OD', 'D': 'OQ',
     '1': '7I', '7': '1', 'I': '1',
     'S': '5', '5': 'S',

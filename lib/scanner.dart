@@ -41,7 +41,6 @@ class PlateScanner {
           (c[1].y - c[0].y).toDouble(), (c[1].x - c[0].x).toDouble());
       var d = (a + rot) % (2 * math.pi); // 0 = upright
       if (d > math.pi) d -= 2 * math.pi;
-      print('ANGLE ${l.text} diff=${d.toStringAsFixed(2)}');
       return d.abs() < 1.0;
     }
 
@@ -49,9 +48,6 @@ class PlateScanner {
       for (final l in all)
         if (upright(l)) l
     ];
-    for (final l in lines) {
-      print('OCR: ${l.text}');
-    }
 
     // Logos (monument, round sticker) are odd-sized single characters: drop them.
     final els = [for (final l in lines) ...l.elements];

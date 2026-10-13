@@ -45,7 +45,8 @@ class _ScanViewState extends State<ScanView> {
       (1 - _bw) / 2, (1 - _bh) / 2, (1 + _bw) / 2, (1 + _bh) / 2);
 
   static const _grp = {
-    'W': 'M', 'H': 'M', 'E': 'F', '7': '1', 'Q': 'O', 'D': 'O', '0': 'O'
+    'W': 'M', 'H': 'M', 'E': 'F', '7': '1', 'Q': 'O', 'D': 'O', '0': 'O',
+    'Y': 'V', '5': 'S'
   };
   String _key(String s) => s.split('').map((c) => _grp[c] ?? c).join();
 
