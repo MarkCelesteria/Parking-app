@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
@@ -18,7 +19,13 @@ class ScanView extends StatefulWidget {
   final void Function(String plate, List<String> alts) onPlate;
   final bool Function()? isPaused;
   final bool torch;
-  const ScanView({super.key, required this.onPlate, this.isPaused, this.torch = false});
+  final Listenable? sleepOn; // notified -> camera goes idle (tap to turn on)
+  const ScanView(
+      {super.key,
+      required this.onPlate,
+      this.isPaused,
+      this.torch = false,
+      this.sleepOn});
 
   @override
   State<ScanView> createState() => _ScanViewState();
@@ -30,6 +37,12 @@ class _ScanViewState extends State<ScanView> {
   final _reads = <String>[];
   Set<String> _known = {};
   bool _busy = false;
+  bool _starting = false;
+  bool _pendingSleep = false;
+  Future<void>? _closing; // old camera still shutting down
+  Timer? _idle;
+  int _idleSince = 0;
+  static const _idleMs = 30000; // camera off after this long with no new scan
   int _lastMs = 0, _lastHit = 0, _pauseUntil = 0, _lastAccept = 0;
   String? _lastKey;
   String _msg = 'Starting camera...';
@@ -54,6 +67,7 @@ class _ScanViewState extends State<ScanView> {
   void initState() {
     super.initState();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    widget.sleepOn?.addListener(_onSleepReq);
     _loadKnown();
     _loadAr();
     _init();
@@ -87,7 +101,9 @@ class _ScanViewState extends State<ScanView> {
   }
 
   Future<void> _init() async {
+    _starting = true;
     try {
+      await _closing;
       final cams = await availableCameras();
       final back = cams.firstWhere(
           (c) => c.lensDirection == CameraLensDirection.back,
@@ -117,9 +133,75 @@ class _ScanViewState extends State<ScanView> {
         await c.setFlashMode(widget.torch ? FlashMode.torch : FlashMode.off);
       } catch (_) {}
       c.startImageStream(_onFrame);
+      _startIdle();
+      _applyTorch();
+      if (_pendingSleep) {
+        _pendingSleep = false;
+        _sleep();
+      }
     } catch (e) {
       if (mounted) setState(() => _msg = 'Camera error: $e');
+    } finally {
+      _starting = false;
     }
+  }
+
+  void _onSleepReq() {
+    if (_starting) {
+      _pendingSleep = true; // still starting: sleep as soon as it is up
+    } else {
+      _sleep();
+    }
+  }
+
+  /// Some phones ignore the torch right after the camera starts. Repeat what a
+  /// manual off/on does, a bit later, twice.
+  Future<void> _applyTorch() async {
+    for (final ms in [600, 900]) {
+      await Future.delayed(Duration(milliseconds: ms));
+      final c = _cam;
+      if (c == null || !mounted || !widget.torch) return;
+      try {
+        await c.setFlashMode(FlashMode.off);
+        await c.setFlashMode(FlashMode.torch);
+      } catch (_) {}
+    }
+  }
+
+  void _startIdle() {
+    _idle?.cancel();
+    _idleSince = DateTime.now().millisecondsSinceEpoch;
+    _idle = Timer.periodic(const Duration(seconds: 1), (_) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (widget.isPaused?.call() ?? false) {
+        _idleSince = now; // a dialog is open: not idle
+        return;
+      }
+      if (now - _idleSince >= _idleMs) _sleep();
+    });
+  }
+
+  Future<void> _sleep() async {
+    _idle?.cancel();
+    final c = _cam;
+    if (c == null || !mounted) return;
+    setState(() {
+      _cam = null;
+      _msg = 'Camera off · tap to turn on';
+    });
+    _closing = () async {
+      try {
+        await c.stopImageStream();
+      } catch (_) {}
+      await c.dispose();
+    }();
+    await _closing;
+  }
+
+  void _wake() {
+    if (_starting || _cam != null) return;
+    setState(() => _msg = 'Starting camera...');
+    _init();
   }
 
   /// Crops the NV21 frame to the visible box, so OCR never sees anything else.
@@ -200,7 +282,7 @@ class _ScanViewState extends State<ScanView> {
 
   Future<void> _onFrame(CameraImage f) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (_busy || !mounted || now < _pauseUntil || now - _lastMs < 200) return;
+    if (_cam == null || _busy || !mounted || now < _pauseUntil || now - _lastMs < 200) return;
     if (widget.isPaused?.call() ?? false) return;
     _busy = true;
     _lastMs = now;
@@ -261,6 +343,8 @@ class _ScanViewState extends State<ScanView> {
 
   @override
   void dispose() {
+    widget.sleepOn?.removeListener(_onSleepReq);
+    _idle?.cancel();
     _cam?.dispose();
     _scanner.close();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -273,7 +357,10 @@ class _ScanViewState extends State<ScanView> {
     if (c == null) {
       // same size as the real preview: 85% of the width, 24% of the image height
       return LayoutBuilder(
-        builder: (_, bc) => Container(
+        builder: (_, bc) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _wake,
+          child: Container(
           width: bc.maxWidth * _bw,
           height: bc.maxWidth * _bh * _ar,
           padding: const EdgeInsets.all(8),
@@ -286,6 +373,7 @@ class _ScanViewState extends State<ScanView> {
               textAlign: TextAlign.center,
               maxLines: 3,
               overflow: TextOverflow.ellipsis),
+        ),
         ),
       );
     }

@@ -301,6 +301,7 @@ class _HomePageState extends State<HomePage> {
   }
   List<Visit> _today = [];
   bool _camOn = false;
+  final _sleepTick = ValueNotifier<int>(0); // bump = camera goes idle
   bool _torch = false;
   Visit? _editing; // non-null = editing this record's plate
   int? _recolorId; // show the color choices again for this visit id
@@ -322,7 +323,7 @@ class _HomePageState extends State<HomePage> {
     SyncService.instance.changes.addListener(_onSync);
     _scroll.addListener(() { if (_camOn &&
           _scroll.position.userScrollDirection != ScrollDirection.idle) {
-        setState(() => _camOn = false);
+        _sleepTick.value++;
       }
     });
     _refresh();
@@ -940,7 +941,12 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
-            if (_camOn) ScanView(onPlate: _onPlate, isPaused: _paused, torch: _torch),
+            if (_camOn)
+              ScanView(
+                  onPlate: _onPlate,
+                  isPaused: _paused,
+                  torch: _torch,
+                  sleepOn: _sleepTick),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -994,7 +1000,7 @@ class _HomePageState extends State<HomePage> {
                     icon: const Icon(Icons.list_alt),
                     label: const Text('View all data'),
                     onPressed: () {
-                      setState(() => _camOn = false);
+                      _sleepTick.value++;
                       Navigator.push(
                         context,
                         MaterialPageRoute(
