@@ -20,8 +20,8 @@ String _two(int n) => n.toString().padLeft(2, '0');
 double dueNow(Profile p, Visit v) {
   final q = p.forSection(v.section);
   return p.mode == PayMode.hours
-      ? q.feeFor(v.vtype,
-          ((DateTime.now().millisecondsSinceEpoch - v.scanAt) / 60000).ceil())
+      ? q.feeBetween(
+          v.vtype, v.scanAt, DateTime.now().millisecondsSinceEpoch)
       : q.priceFor(v.vtype);
 }
 
@@ -42,7 +42,7 @@ String visitInfo(Visit v, Profile p) {
   if (p.isExempt(v.plate)) parts.add('exempt');
   if (p.scanTime) parts.add('in ${hm(v.scanAt)}');
   if (p.mode == PayMode.hours) {
-    if (v.paidAt != null && v.paid) {
+    if (v.paidAt != null) {
       parts.add('out ${hm(v.paidAt!)}');
       parts.add(minText(((v.paidAt! - v.scanAt) / 60000).ceil().clamp(1, 1 << 30).toInt()));
     }

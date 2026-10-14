@@ -140,8 +140,7 @@ class AppDb {
       own         INTEGER NOT NULL DEFAULT 0,
       updated_at  INTEGER NOT NULL,
       synced      INTEGER NOT NULL DEFAULT 0,
-      section     INTEGER NOT NULL DEFAULT 0,
-      UNIQUE(vehicle_id, day)
+      section     INTEGER NOT NULL DEFAULT 0
     )
   ''';
 
@@ -286,7 +285,7 @@ class AppDb {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 10,
+      version: 11,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -336,6 +335,16 @@ class AppDb {
           await d.execute(
               'ALTER TABLE visits ADD COLUMN own INTEGER NOT NULL DEFAULT 0');
         }
+        if (oldV < 11) {
+          await d.execute(_visitsSql('visits_new'));
+          await d.execute('INSERT INTO visits_new(id, vehicle_id, day, scan_at, '
+              'paid_at, paid_until, amount, due, own, updated_at, synced, section) '
+              'SELECT id, vehicle_id, day, scan_at, paid_at, paid_until, amount, '
+              'due, own, updated_at, synced, section FROM visits');
+          await d.execute('DROP TABLE visits');
+          await d.execute('ALTER TABLE visits_new RENAME TO visits');
+          await d.execute('CREATE INDEX idx_visits_day ON visits(day)');
+        }
       },
       onCreate: (d, v) async {
         await d.execute(_vehiclesSql);
@@ -369,15 +378,28 @@ class AppDb {
 
   /// Plate has a visit today -> return it; otherwise add one. The vehicle row
   /// (type/color/owed) is reused if the plate is known, and is covered if subscribed.
+  Future<void> _scanLock = Future.value();
+
   Future<ScanOutcome> scan(String plate,
+      {bool exact = false, int section = 0}) {
+    final r = _scanLock
+        .then((_) => _scan(plate, exact: exact, section: section));
+    _scanLock = r.then((_) {}, onError: (_) {});
+    return r;
+  }
+
+  Future<ScanOutcome> _scan(String plate,
       {bool exact = false, int section = 0}) async {
     final d = await _database;
     final day = today();
     final alts = exact ? [plate] : lookalikes(plate);
     final now = _now();
 
+    final dayCond = _profile.mode == PayMode.hours
+        ? 'v.paid_at IS NULL AND (v.paid_until = 0 OR v.day = ?)'
+        : 'v.day = ?';
     final ex = await d.rawQuery(
-      '$_sel WHERE ve.plate IN (${_qs(alts.length)}) AND v.day = ? '
+      '$_sel WHERE ve.plate IN (${_qs(alts.length)}) AND $dayCond '
       'ORDER BY (ve.plate = ?) DESC LIMIT 1',
       [...alts, day, plate],
     );
@@ -503,14 +525,13 @@ class AppDb {
         break;
       case PayMode.hours:
         // time OUT: the fee is charged for the time since the scan (IN)
-        final s = v.day.split('-').map(int.parse).toList();
-        until = DateTime(s[0], s[1], s[2] + 1).millisecondsSinceEpoch;
+        final n = DateTime.now();
+        until = DateTime(n.year, n.month, n.day + 1).millisecondsSinceEpoch;
         break;
     }
-    final mins = ((now - v.scanAt) / 60000).ceil();
     final fee = price ??
         (pr.mode == PayMode.hours
-            ? pr.forSection(v.section).feeFor(v.vtype, mins)
+            ? pr.forSection(v.section).feeBetween(v.vtype, v.scanAt, now)
             : pr.forSection(v.section).priceFor(v.vtype));
     final amount = v.amount + fee;
     final before = await d.query('visits',

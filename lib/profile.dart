@@ -134,6 +134,9 @@ class Profile {
   final Map<String, List<RateTier>> typeRates; // own rates per vehicle type
   final String camRes; // camera resolution: low, medium, high
   final bool pdfLogo; // logo on the PDF export
+  final bool overnight;
+  final int nightStart, nightEnd; // minutes after midnight
+  final Map<String, double> nightRates; // ₱ per started hour, per vehicle type
 
   const Profile({
     required this.slot,
@@ -165,6 +168,10 @@ class Profile {
     this.typeRates = const {},
     this.camRes = 'medium',
     this.pdfLogo = true,
+    this.overnight = false,
+    this.nightStart = 1320, // 10:00 PM
+    this.nightEnd = 300, // 5:00 AM
+    this.nightRates = const {},
   });
 
   factory Profile.join() => const Profile(
@@ -247,6 +254,34 @@ class Profile {
     return last.price + ((mins - last.minutes) / last.minutes).ceil() * last.price;
   }
 
+  /// Hourly fee for a stay from [inMs] to [outMs]. Time inside the night window
+  /// is charged per started hour at the overnight rate; the rest uses the
+  /// normal rates.
+  double feeBetween(String vtype, int inMs, int outMs) {
+    final mins = ((outMs - inMs) / 60000).ceil().clamp(1, 1 << 30).toInt();
+    final rate = nightRates[vtype] ?? 0;
+    if (!overnight || rate <= 0 || nightStart == nightEnd) {
+      return feeFor(vtype, mins);
+    }
+    final a = DateTime.fromMillisecondsSinceEpoch(inMs);
+    var night = 0; // ms inside the window
+    for (var i = -1; i <= (outMs - inMs) ~/ 86400000 + 1; i++) {
+      final d0 = DateTime(a.year, a.month, a.day + i);
+      final s = d0.add(Duration(minutes: nightStart)).millisecondsSinceEpoch;
+      final e = d0
+          .add(Duration(
+              minutes: nightEnd + (nightEnd <= nightStart ? 1440 : 0)))
+          .millisecondsSinceEpoch;
+      final lo = s > inMs ? s : inMs;
+      final hi = e < outMs ? e : outMs;
+      if (hi > lo) night += hi - lo;
+    }
+    final nMin = (night / 60000).ceil();
+    final dMin = mins - nMin;
+    final day = dMin > 0 ? feeFor(vtype, dMin) : 0.0;
+    return day + (nMin / 60).ceil() * rate;
+  }
+
   String get modeLabel => switch (mode) {
         PayMode.day => 'Per day',
         PayMode.hours => 'By time (in / out)',
@@ -287,6 +322,10 @@ class Profile {
         'keepMonths': keepMonths,
         'camRes': camRes,
         'pdfLogo': pdfLogo,
+        'overnight': overnight,
+        'nightStart': nightStart,
+        'nightEnd': nightEnd,
+        'nightRates': nightRates,
         'multiRate': multiRate,
         'rates': rates.map((r) => r.toJson()).toList(),
         'typeRates': {
@@ -340,6 +379,13 @@ class Profile {
         keepMonths: (j['keepMonths'] as int?) ?? 1,
         camRes: (j['camRes'] as String?) ?? 'medium',
         pdfLogo: (j['pdfLogo'] as bool?) ?? true,
+        overnight: (j['overnight'] as bool?) ?? false,
+        nightStart: (j['nightStart'] as int?) ?? 1320,
+        nightEnd: (j['nightEnd'] as int?) ?? 300,
+        nightRates: {
+          for (final e in ((j['nightRates'] as Map?) ?? {}).entries)
+            e.key as String: (e.value as num).toDouble(),
+        },
         multiRate: (j['multiRate'] as bool?) ?? false,
         rates: [
           for (final e in ((j['rates'] as List?) ?? []))

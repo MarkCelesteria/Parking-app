@@ -292,6 +292,32 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         MaterialPageRoute(builder: (_) => ExtraPage(items: _extras)),
       ).then((_) => setState(() {}));
   late bool _multi = widget.initial?.multiRate ?? false;
+  late bool _night = widget.initial?.overnight ?? false;
+  late int _nStart = widget.initial?.nightStart ?? 1320;
+  late int _nEnd = widget.initial?.nightEnd ?? 300;
+  late final Map<String, TextEditingController> _nr = {
+    for (final k in kVehicleTypes.keys)
+      k: TextEditingController(
+          text: () {
+        final v = widget.initial?.nightRates[k];
+        return v == null ? '' : _num(v);
+      }()),
+  };
+
+  Future<void> _pickNight(bool start) async {
+    final cur = start ? _nStart : _nEnd;
+    final t = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(hour: cur ~/ 60, minute: cur % 60));
+    if (t == null) return;
+    setState(() {
+      if (start) {
+        _nStart = t.hour * 60 + t.minute;
+      } else {
+        _nEnd = t.hour * 60 + t.minute;
+      }
+    });
+  }
   String _rt = 'car'; // vehicle type being edited
   late final Map<String, List<RateTier>> _trates = {
     for (final e in (widget.initial?.typeRates ?? {}).entries)
@@ -753,6 +779,13 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     e.key: double.parse(e.value.text.trim()),
               },
         multiRate: hourly && _multi,
+        overnight: hourly && _night,
+        nightStart: _nStart,
+        nightEnd: _nEnd,
+        nightRates: {
+          for (final e in _nr.entries)
+            if (_pd(e.value) > 0) e.key: _pd(e.value),
+        },
         rates: !hourly
             ? const []
             : _multi
@@ -963,6 +996,50 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     style: const TextStyle(fontSize: 12)),
             ],
             ], // end of !_secOn
+            SlimSwitchTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Overnight rate'),
+              subtitle: const Text('A different ₱ per hour during night hours'),
+              value: _night,
+              onChanged: (v) => setState(() => _night = v),
+            ),
+            if (_night) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _pickNight(true),
+                      child: Text(
+                          'From ${TimeOfDay(hour: _nStart ~/ 60, minute: _nStart % 60).format(context)}'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _pickNight(false),
+                      child: Text(
+                          'To ${TimeOfDay(hour: _nEnd ~/ 60, minute: _nEnd % 60).format(context)}'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final e in kVehicleTypes.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: TextField(
+                    controller: _nr[e.key],
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: '${e.value} overnight ₱ per hour',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              const Text('Empty = no overnight rate for that vehicle.',
+                  style: TextStyle(fontSize: 12)),
+            ],
           ] else ...[
             if (_mode != PayMode.day) ...[
               const SizedBox(height: 12),
