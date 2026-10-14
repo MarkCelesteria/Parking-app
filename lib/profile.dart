@@ -50,12 +50,14 @@ class PriceSection {
   final double price; // default (Car) price
   final Map<String, double> typePrices; // other vehicle types (empty = default)
   final int minutes; // hourly: the length one price covers
+  final Map<String, double> nightRates; // overnight ₱ per hour, per vehicle type
   const PriceSection({
     required this.id,
     required this.name,
     this.price = 0,
     this.typePrices = const {},
     this.minutes = 60,
+    this.nightRates = const {},
   });
 
   Map<String, dynamic> toJson() => {
@@ -64,6 +66,7 @@ class PriceSection {
         'price': price,
         'typePrices': typePrices,
         'minutes': minutes,
+        'nightRates': nightRates,
       };
 
   factory PriceSection.fromJson(Map<String, dynamic> j) => PriceSection(
@@ -75,6 +78,10 @@ class PriceSection {
             e.key as String: (e.value as num).toDouble(),
         },
         minutes: (j['minutes'] as int?) ?? 60,
+        nightRates: {
+          for (final e in ((j['nightRates'] as Map?) ?? {}).entries)
+            e.key as String: (e.value as num).toDouble(),
+        },
       );
 }
 
@@ -225,6 +232,7 @@ class Profile {
       'price': hourly ? 0.0 : s.price,
       'typePrices': hourly ? <String, double>{} : s.typePrices,
       'multiRate': false,
+      'nightRates': s.nightRates,
       'rates': [
         if (hourly && s.price > 0) RateTier(s.minutes, s.price).toJson(),
       ],

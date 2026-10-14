@@ -359,6 +359,9 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     for (final k in kVehicleTypes.keys)
       if (k != 'car') k: TextEditingController(),
   };
+  late final _sNr = {
+    for (final k in kVehicleTypes.keys) k: TextEditingController(),
+  };
 
   void _loadSec() {
     if (_secs.isEmpty) return;
@@ -370,6 +373,10 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     _sLen.text = '${s.minutes % 60 == 0 ? s.minutes ~/ 60 : s.minutes}';
     for (final e in _sTp.entries) {
       final p = s.typePrices[e.key];
+      e.value.text = p == null ? '' : _num(p);
+    }
+    for (final e in _sNr.entries) {
+      final p = s.nightRates[e.key];
       e.value.text = p == null ? '' : _num(p);
     }
   }
@@ -386,6 +393,10 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           if (_pd(e.value) > 0) e.key: _pd(e.value),
       },
       minutes: _mode == PayMode.hours ? _sMinutes : s.minutes,
+      nightRates: {
+        for (final e in _sNr.entries)
+          if (_pd(e.value) > 0) e.key: _pd(e.value),
+      },
     );
   }
 
@@ -483,6 +494,24 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             ),
           ),
       const Text('Empty = same as Car.', style: TextStyle(fontSize: 12)),
+      if (hourly && _night) ...[
+        const SizedBox(height: 12),
+        const Text('Overnight ₱ per hour (empty = no overnight rate)'),
+        const SizedBox(height: 8),
+        for (final e in kVehicleTypes.entries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: TextField(
+              controller: _sNr[e.key],
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: '${e.value} overnight ₱',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ),
+      ],
     ];
   }
 
@@ -573,7 +602,15 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         });
     }
     _secs.add(PriceSection(
-        id: 1, name: 'Section 1', price: price, typePrices: tp, minutes: mins));
+        id: 1,
+        name: 'Section 1',
+        price: price,
+        typePrices: tp,
+        minutes: mins,
+        nightRates: {
+          for (final e in _nr.entries)
+            if (_pd(e.value) > 0) e.key: _pd(e.value),
+        }));
   }
 
   /// Section pricing turned off: Section 1 goes back into the price fields.
@@ -584,6 +621,10 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     _price.text = s.price > 0 ? _num(s.price) : '';
     for (final e in _tp.entries) {
       final p = s.typePrices[e.key];
+      e.value.text = p == null ? '' : _num(p);
+    }
+    for (final e in _nr.entries) {
+      final p = s.nightRates[e.key];
       e.value.text = p == null ? '' : _num(p);
     }
     if (_mode == PayMode.hours) {
@@ -1025,7 +1066,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ),
               const SizedBox(height: 8),
               for (final e in kVehicleTypes.entries)
-                Padding(
+                if (!_secOn)
+                  Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: TextField(
                     controller: _nr[e.key],
@@ -1037,8 +1079,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     ),
                   ),
                 ),
-              const Text('Empty = no overnight rate for that vehicle.',
-                  style: TextStyle(fontSize: 12)),
+              Text(
+                  _secOn
+                      ? 'Overnight rates are set in each section.'
+                      : 'Empty = no overnight rate for that vehicle.',
+                  style: const TextStyle(fontSize: 12)),
             ],
           ] else ...[
             if (_mode != PayMode.day) ...[
