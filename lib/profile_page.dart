@@ -15,6 +15,7 @@ import 'subscription_page.dart';
 import 'plates_page.dart';
 import 'extra_page.dart';
 import 'slim_switch.dart';
+import 'all_data_page.dart';
 
 
 import 'dart:async';
@@ -224,37 +225,6 @@ class _ProfilePageState extends State<ProfilePage> {
     await _load();
   }
 
-    Future<void> _backupAndReset() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Back up and reset visits?'),
-        content: Text(
-            'All profiles are saved to a backup file first. If the backup succeeds, every visit of "${widget.initial!.name}" is deleted. Vehicles, subscriptions, advance balances and sales records stay.\n\nThis cannot be undone.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Back up and reset')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final msg = await BackupService.backup();
-    if (!mounted) return;
-    final m = ScaffoldMessenger.of(context);
-    if (msg != 'Backup saved') {
-      m.showSnackBar(SnackBar(content: Text('$msg. Visits were not reset.')));
-      return;
-    }
-    await AppDb.instance.resetVisits(widget.slot);
-    if (mounted) {
-      m.showSnackBar(const SnackBar(content: Text('Backup saved. Visits reset.')));
-    }
-  }
-
   Widget _card(int slot, Profile? p) {
     if (p == null) {
       return Card(
@@ -322,6 +292,17 @@ class ProfileFormPage extends StatefulWidget {
 }
 
 class _ProfileFormPageState extends State<ProfileFormPage> {
+  Future<void> _exportAndReset() async {
+    await AppDb.instance.use(widget.initial!);
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) =>
+              AllDataPage(profile: widget.initial!, resetOnOpen: true)),
+    );
+  }
+
   late final _name =
       TextEditingController(text: widget.initial?.name ?? 'Profile ${widget.slot}');
   late final _n = TextEditingController(text: '${widget.initial?.n ?? 1}');
@@ -1418,9 +1399,9 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           if (widget.initial != null) ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: _backupAndReset,
+              onPressed: _exportAndReset,
               icon: const Icon(Icons.restart_alt),
-              label: const Text('Back up, then reset visits'),
+              label: const Text('Save visits as PDF, then delete them'),
             ),
           ],
         ],

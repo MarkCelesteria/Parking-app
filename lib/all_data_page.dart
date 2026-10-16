@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart' show PdfColor, PdfPageFormat;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:file_picker/file_picker.dart';
 
 import 'db.dart';
 import 'parkit_logo.dart';
@@ -136,7 +137,9 @@ pw.Widget _grid(
 /// Host-only: records of ONE day at a time, with filters and plate search.
 class AllDataPage extends StatefulWidget {
   final Profile profile;
-  const AllDataPage({super.key, required this.profile});
+  final bool resetOnOpen; // from the profile form: save PDF, then delete visits
+  const AllDataPage(
+      {super.key, required this.profile, this.resetOnOpen = false});
 
   @override
   State<AllDataPage> createState() => _AllDataPageState();
@@ -158,6 +161,12 @@ class _AllDataPageState extends State<AllDataPage> {
   void initState() {
     super.initState();
     _load();
+    if (widget.resetOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _exportAndResetRun();
+        if (mounted) Navigator.pop(context);
+      });
+    }
   }
 
   void _toast(String m) => ScaffoldMessenger.of(context)
@@ -304,6 +313,61 @@ class _AllDataPageState extends State<AllDataPage> {
     final a = ymd(r.start.millisecondsSinceEpoch);
     final b = ymd(r.end.millisecondsSinceEpoch);
     return (a, b, a == b ? _nice(a) : '${_nice(a)} to ${_nice(b)}');
+  }
+
+  /// From the profile form: warn, save ALL visits as a PDF, then delete them.
+  Future<void> _exportAndResetRun() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Save as PDF and delete all visits?'),
+        content: const Text(
+            'All visits of this profile are saved as a PDF file, then deleted from the app.\n\n'
+            'A PDF cannot be imported back. After this, the deleted visits can NEVER be recovered digitally from the app, so keep the PDF safe.\n\n'
+            'Vehicles, subscriptions, advance balances and sales records stay.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Save PDF and delete')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    final visits = await AppDb.instance.allVisits();
+    if (visits.isEmpty) {
+      _toast('No visits to delete');
+      return;
+    }
+    visits.sort((a, b) {
+      final c = a.day.compareTo(b.day);
+      return c != 0 ? c : a.scanAt.compareTo(b.scanAt);
+    });
+    final from = visits.first.day, to = visits.last.day;
+    final subs = <String, double>{}, adv = <String, double>{};
+    for (final ym in _months(from, to)) {
+      subs.addAll(await AppDb.instance.subSalesInMonth(ym));
+      adv.addAll(await AppDb.instance.advInMonth(ym));
+    }
+    _toast('Creating PDF...');
+    final doc =
+        await _buildPdf('${_nice(from)} to ${_nice(to)}', visits, subs, adv);
+    final bytes = await doc.save();
+    final path = await FilePicker.platform.saveFile(
+      dialogTitle: 'Save visits PDF',
+      fileName: 'parkit_${from}_to_$to.pdf',
+      bytes: bytes,
+      type: FileType.any,
+    );
+    if (path == null) {
+      _toast('PDF not saved. Visits were not deleted.');
+      return;
+    }
+    await AppDb.instance.resetVisits(AppDb.instance.profile.slot);
+    _toast('PDF saved. Visits deleted.');
   }
 
   Future<void> _exportPdf() async {
