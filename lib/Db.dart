@@ -344,6 +344,8 @@ class AppDb {
           await d.execute('DROP TABLE visits');
           await d.execute('ALTER TABLE visits_new RENAME TO visits');
           await d.execute('CREATE INDEX idx_visits_day ON visits(day)');
+          await d.execute(
+              'CREATE INDEX idx_visits_vehicle ON visits(vehicle_id, day)');
         }
       },
       onCreate: (d, v) async {
@@ -361,6 +363,8 @@ class AppDb {
             synced     INTEGER NOT NULL DEFAULT 0
           )
         ''');
+        await d.execute(
+            'CREATE INDEX idx_visits_vehicle ON visits(vehicle_id, day)');
       },
     );
   }
@@ -1027,7 +1031,8 @@ class AppDb {
   Future<List<Visit>> visitsInMonth(String ym) async {
     final d = await _database;
     final rows = await d.rawQuery(
-        '$_sel WHERE v.day LIKE ? ORDER BY v.day, v.id', ['$ym-%']);
+        '$_sel WHERE v.day >= ? AND v.day < ? ORDER BY v.day, v.id',
+        ['$ym-00', '$ym-99']);
     return rows.map(Visit.fromMap).toList();
   }
 
