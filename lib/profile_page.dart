@@ -293,6 +293,21 @@ class ProfileFormPage extends StatefulWidget {
 
 class _ProfileFormPageState extends State<ProfileFormPage> {
   Future<void> _exportAndReset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete all visits?'),
+        content: const Text(
+            'The visits are saved as a PDF first, then deleted from the app.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          _CountdownDelete(onPressed: () => Navigator.pop(c, true)),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     await AppDb.instance.use(widget.initial!);
     if (!mounted) return;
     await Navigator.push(
@@ -1394,17 +1409,26 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: _save, child: const Text('Save')),
           if (widget.initial != null) ...[
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
+            const SizedBox(height: 40),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.red.shade700,
+                foregroundColor: Colors.white,
+              ),
               onPressed: _exportAndReset,
-              icon: const Icon(Icons.restart_alt),
+              icon: const Icon(Icons.delete_forever),
               label: const Text('Save visits as PDF, then delete them'),
             ),
           ],
+          const SizedBox(height: 16),
         ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: FilledButton(onPressed: _save, child: const Text('Save')),
+        ),
       ),
     );
   }
