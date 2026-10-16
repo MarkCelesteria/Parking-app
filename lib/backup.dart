@@ -48,8 +48,9 @@ class BackupService {
         type: FileType.any,
       );
       if (path == null) return 'Backup cancelled';
-      await (await SharedPreferences.getInstance())
-          .setInt('last_backup', now.millisecondsSinceEpoch);
+      final sp = await SharedPreferences.getInstance();
+      await sp.setInt('last_backup', now.millisecondsSinceEpoch);
+      await sp.remove('backup_snooze');
       return 'Backup saved';
     } catch (e) {
       return 'Backup failed: $e';
@@ -98,5 +99,8 @@ class BackupService {
         await AppDb.instance.wipe(slot);
       }
     }
+    final sp = await SharedPreferences.getInstance();
+    await sp.setInt('last_backup', DateTime.now().millisecondsSinceEpoch);
+    await sp.remove('backup_snooze');
   }
 }

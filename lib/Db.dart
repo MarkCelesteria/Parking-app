@@ -222,6 +222,23 @@ class AppDb {
     await File(path).writeAsBytes(bytes, flush: true);
   }
 
+  /// Delete all visits of a slot. Vehicles, subscriptions, advance balances and
+  /// sales stay; the unpaid counters are zeroed because they come from visits.
+  Future<void> resetVisits(int slot) async {
+    final path = p.join(await getDatabasesPath(), 'parking_$slot.db');
+    if (!await File(path).exists()) return;
+    final own = _profile.slot == slot;
+    final d = own ? await _database : await openDatabase(path);
+    try {
+      await d.transaction((t) async {
+        await t.delete('visits');
+        await t.update('vehicles', {'owed_n': 0, 'owed_amt': 0});
+      });
+    } finally {
+      if (!own) await d.close();
+    }
+  }
+
   /// Erase all data of a profile slot.
   Future<void> wipe(int slot) async {
     if (_profile.slot == slot) {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart' hide LicensePage;
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backup.dart';
 import 'db.dart';
@@ -15,6 +16,7 @@ import 'plates_page.dart';
 import 'extra_page.dart';
 import 'slim_switch.dart';
 
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -29,6 +31,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   final _profiles = List<Profile?>.filled(99, null);
   DateTime? _lastBackup;
+  DateTime? _snooze; // banner hidden until this time
 
   /// Slots shown: at least 4, or up to the highest one in use.
   int get _shown {
@@ -69,6 +72,8 @@ class _ProfilePageState extends State<ProfilePage> {
       _profiles[i] = await ProfileStore.load(i + 1);
     }
     _lastBackup = await BackupService.last();
+    final ms = (await SharedPreferences.getInstance()).getInt('backup_snooze');
+    _snooze = ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
     if (mounted) setState(() {});
   }
 
@@ -110,11 +115,22 @@ class _ProfilePageState extends State<ProfilePage> {
     await _load();
   }
 
+  Future<void> _snoozeBackup() async {
+    final until = DateTime.now().add(const Duration(days: 7));
+    await (await SharedPreferences.getInstance())
+        .setInt('backup_snooze', until.millisecondsSinceEpoch);
+    if (mounted) setState(() => _snooze = until);
+  }
+
   /// Shown when there is data and no backup in the last 7 days.
   Widget _backupBanner() {
     final t = _lastBackup;
     final days = t == null ? null : DateTime.now().difference(t).inDays;
     if (days != null && days < 7) return const SizedBox.shrink();
+    final sn = _snooze;
+    if (sn != null && sn.isAfter(DateTime.now())) {
+      return const SizedBox.shrink();
+    }
     return Card(
       color: Colors.orange.shade100,
       child: ListTile(
@@ -124,8 +140,17 @@ class _ProfilePageState extends State<ProfilePage> {
             : 'Last backup: $days days ago'),
         subtitle: const Text(
             'Save a backup so records survive a lost or reset phone.'),
-        trailing:
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             FilledButton(onPressed: _backup, child: const Text('Back up')),
+            IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: 'Remind me in 7 days',
+              onPressed: _snoozeBackup,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -137,6 +162,25 @@ class _ProfilePageState extends State<ProfilePage> {
       return;
     }
     if (!mounted) return;
+    if (_lastBackup == null && _profiles.any((p) => p != null)) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('No current backup'),
+          content: const Text(
+              'This phone has no saved backup of its current data. Restoring replaces it for good.\n\nCancel and use Backup first if you want to keep it.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Restore anyway')),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
     final d = f.at;
     final ok = await showDialog<bool>(
       context: context,
@@ -178,6 +222,37 @@ class _ProfilePageState extends State<ProfilePage> {
     await AppDb.instance.wipe(p.slot);
     await ProfileStore.delete(p.slot);
     await _load();
+  }
+
+    Future<void> _backupAndReset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Back up and reset visits?'),
+        content: Text(
+            'All profiles are saved to a backup file first. If the backup succeeds, every visit of "${widget.initial!.name}" is deleted. Vehicles, subscriptions, advance balances and sales records stay.\n\nThis cannot be undone.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Back up and reset')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final msg = await BackupService.backup();
+    if (!mounted) return;
+    final m = ScaffoldMessenger.of(context);
+    if (msg != 'Backup saved') {
+      m.showSnackBar(SnackBar(content: Text('$msg. Visits were not reset.')));
+      return;
+    }
+    await AppDb.instance.resetVisits(widget.slot);
+    if (mounted) {
+      m.showSnackBar(const SnackBar(content: Text('Backup saved. Visits reset.')));
+    }
   }
 
   Widget _card(int slot, Profile? p) {
@@ -1340,6 +1415,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           ),
           const SizedBox(height: 16),
           FilledButton(onPressed: _save, child: const Text('Save')),
+          if (widget.initial != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _backupAndReset,
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('Back up, then reset visits'),
+            ),
+          ],
         ],
       ),
     );
