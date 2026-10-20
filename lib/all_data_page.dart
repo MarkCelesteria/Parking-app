@@ -154,8 +154,13 @@ class _AllDataPageState extends State<AllDataPage> {
   bool _unpaid = false;
   String? _color; // color key, '' = no color set
   TimeOfDay? _from, _to;
+  List<Map<String, Object?>> _notes = [];
 
   Profile get _p => AppDb.instance.profile;
+
+  // in "Unpaid / all days" mode, notes belong to today
+  String get _noteDay =>
+      (_unpaid && !_p.isJoin) ? AppDb.instance.today() : _day;
 
   @override
   void initState() {
@@ -190,10 +195,12 @@ class _AllDataPageState extends State<AllDataPage> {
     final days = await AppDb.instance.daysWithData();
     final all = (_unpaid && !_p.isJoin) ? await AppDb.instance.allUnpaid(q: _q) : await AppDb.instance.visitsOn(_day, q: _q);
     final r = all.where(_match).toList();
+    final notes = await AppDb.instance.notesOn(_noteDay);
     if (mounted) {
       setState(() {
         _days = days.toSet();
         _rows = r;
+        _notes = notes;
       });
     }
   }
@@ -727,6 +734,37 @@ class _AllDataPageState extends State<AllDataPage> {
     await _load();
   }
 
+  Future<void> _editAmount(Visit v) async {
+    final c = TextEditingController(
+        text: v.amount.toStringAsFixed(v.amount == v.amount.roundToDouble() ? 0 : 2));
+    final x = await showDialog<double>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Paid amount · ${v.plate}'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Amount paid ₱'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final n = double.tryParse(c.text.trim());
+              if (n != null && n >= 0) Navigator.pop(d, n);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (x == null) return;
+    await AppDb.instance.setAmount(v.id, x);
+    await _load();
+  }
+
   Future<void> _extra(Visit v) async {
     if (_p.extras.isNotEmpty) {
       final it = await showDialog<ExtraItem>(
@@ -858,6 +896,75 @@ class _AllDataPageState extends State<AllDataPage> {
     _load();
   }
 
+  Future<void> _addNote() async {
+    final c = TextEditingController();
+    final t = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(
+            'Note · ${_noteDay == AppDb.instance.today() ? 'Today' : _noteDay}'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 5,
+          maxLength: 500,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Kept for 1 month'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, c.text.trim()),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    if (t == null || t.isEmpty) return;
+    await AppDb.instance.addNote(_noteDay, t);
+    await _load();
+  }
+
+  Future<void> _resolveNote(int id) async {
+    await AppDb.instance.resolveNote(id);
+    await _load();
+  }
+
+  Widget _notesBox() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Text('Notes (${_notes.length})',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: _addNote,
+                icon: const Icon(Icons.add),
+                label: const Text('Add note'),
+              ),
+            ]),
+            if (_notes.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final n in _notes)
+                      NoteTile(
+                        key: ValueKey(n['id']),
+                        note: n,
+                        onResolve: () => _resolveNote(n['id'] as int),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+
   Widget _chip(String label, bool active, VoidCallback onTap,
       {VoidCallback? onClear}) {
     return Padding(
@@ -969,6 +1076,7 @@ class _AllDataPageState extends State<AllDataPage> {
               ],
             ),
           ),
+          _notesBox(),
           Expanded(
             child: _rows.isEmpty
                 ? const Center(child: Text('No records'))
@@ -978,6 +1086,13 @@ class _AllDataPageState extends State<AllDataPage> {
                       final v = _rows[i];
                       return ListTile(
                         title: Text(v.plate),
+                        onTap: (!_p.isJoin &&
+                                _p.hasPrice &&
+                                (v.paid ||
+                                    (v.day != AppDb.instance.today() &&
+                                        v.paidUntil > 0)))
+                            ? () => _editAmount(v)
+                            : null,
                         subtitle: Text(_unpaid ? '${v.day}  ${visitInfo(v, _p)}' : visitInfo(v, _p)),
                         trailing: (v.paid || (v.day != AppDb.instance.today() && v.paidUntil > 0))
                             ? Row(
@@ -985,7 +1100,7 @@ class _AllDataPageState extends State<AllDataPage> {
                                 children: [
                                   if (_p.extraPay && _p.hasPrice)
                                     IconButton(
-                                      icon: const Icon(Icons.add_card_outlined),
+                                      icon: const Icon(Icons.local_offer_outlined),
                                       tooltip: 'Extra payment',
                                       visualDensity: VisualDensity.compact,
                                       onPressed: () => _extra(v),
@@ -1002,6 +1117,72 @@ class _AllDataPageState extends State<AllDataPage> {
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class NoteTile extends StatefulWidget {
+  final Map<String, Object?> note;
+  final VoidCallback onResolve;
+  const NoteTile({super.key, required this.note, required this.onResolve});
+
+  @override
+  State<NoteTile> createState() => _NoteTileState();
+}
+
+class _NoteTileState extends State<NoteTile> {
+  bool _open = false;
+
+  String _t(int ms) => '${ymd(ms)} ${hm(ms)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.note;
+    final done = n['resolved_at'] != null;
+    final made = n['created_at'] as int;
+    return Card(
+      margin: const EdgeInsets.only(top: 6),
+      child: InkWell(
+        onTap: () => setState(() => _open = !_open),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      n['text'] as String,
+                      maxLines: _open ? null : 3,
+                      overflow:
+                          _open ? TextOverflow.visible : TextOverflow.ellipsis,
+                      style: TextStyle(
+                        decoration: done ? TextDecoration.lineThrough : null,
+                        color: done ? Colors.black45 : null,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Created ${_t(made)}'
+                      '${done ? ' · Resolved ${_t(n['resolved_at'] as int)}' : ''}',
+                      style: const TextStyle(fontSize: 11, color: Colors.black54),
+                    ),
+                  ],
+                ),
+              ),
+              if (!done)
+                IconButton(
+                  icon: const Icon(Icons.check_circle_outline),
+                  tooltip: 'Resolve',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: widget.onResolve,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

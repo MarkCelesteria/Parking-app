@@ -303,11 +303,21 @@ class AppDb {
     )
   ''';
 
+  static const _notesSql = '''
+    CREATE TABLE IF NOT EXISTS notes (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      day         TEXT NOT NULL,
+      text        TEXT NOT NULL,
+      created_at  INTEGER NOT NULL,
+      resolved_at INTEGER
+    )
+  ''';
+
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 12,
+      version: 13,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -374,6 +384,7 @@ class AppDb {
             await d.execute('ALTER TABLE subs ADD COLUMN name TEXT');
           } catch (_) {}
         }
+        if (oldV < 13) await d.execute(_notesSql);
       },
       onCreate: (d, v) async {
         await d.execute(_vehiclesSql);
@@ -381,6 +392,7 @@ class AppDb {
         await d.execute(_salesSql);
         await d.execute(_advSql);
         await d.execute(_extraSql);
+        await d.execute(_notesSql);
         await d.execute('CREATE INDEX idx_visits_day ON visits(day)');
         await d.execute('''
           CREATE TABLE subs (
@@ -1510,6 +1522,41 @@ class AppDb {
       await _owe(d, r['vehicle_id'] as int, -1, -(r['due'] as num).toDouble());
     }
     return until;
+  }
+
+  // ---------------- notes (kept 1 month, then deleted) ----------------
+
+  /// Notes of [day], newest first. Notes older than 1 month are deleted here.
+  Future<List<Map<String, Object?>>> notesOn(String day) async {
+    final d = await _database;
+    final n = DateTime.now();
+    final cut = DateTime(n.year, n.month - 1, n.day, n.hour, n.minute)
+        .millisecondsSinceEpoch;
+    await d.delete('notes', where: 'created_at < ?', whereArgs: [cut]);
+    return d.query('notes',
+        where: 'day = ?', whereArgs: [day], orderBy: 'created_at DESC');
+  }
+
+  Future<void> addNote(String day, String text) async {
+    final d = await _database;
+    await d.insert('notes', {'day': day, 'text': text, 'created_at': _now()});
+  }
+
+  Future<void> resolveNote(int id) async {
+    final d = await _database;
+    await d.update('notes', {'resolved_at': _now()},
+        where: 'id = ? AND resolved_at IS NULL', whereArgs: [id]);
+  }
+
+  /// Rewrite the amount of an already paid visit.
+  Future<void> setAmount(int id, double amount) async {
+    final d = await _database;
+    await d.update(
+      'visits',
+      {'amount': amount, 'updated_at': _now(), 'synced': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   Future<List<Visit>> todayList() async {

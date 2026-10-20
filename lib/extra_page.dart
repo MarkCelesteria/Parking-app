@@ -90,7 +90,7 @@ class _ExtraPageState extends State<ExtraPage> {
               children: [
                 for (var i = 0; i < _l.length; i++)
                   ListTile(
-                    leading: const Icon(Icons.add_card_outlined),
+                    leading: const Icon(Icons.local_offer_outlined),
                     title: Text(_l[i].name),
                     subtitle: Text(_peso(_l[i].price)),
                     onTap: () => _edit(i),

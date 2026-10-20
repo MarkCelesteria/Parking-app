@@ -12,7 +12,7 @@ const _carShapes = [
 const _motoShapes = [
   'DDDLLL', 'LDDDLL', 'LLDDDL', 'DLLLDD', 'LDDDDL',
   'LDLDDD', 'LDDLDD', 'LLDDDDD', 'LLDDDD',
-  'DDDDDDDDDDD', 'DDDDDDDDDDDDDDD',
+  'DDDDDDDDDD', 'DDDDDDDDDDD', 'DDDDDDDDDDDDDDD',
 ];
 
 /// Returns the plate corrected to the layout needing the fewest fixes, or null.
