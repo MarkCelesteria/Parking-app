@@ -22,10 +22,12 @@ import 'profile_page.dart';
 import 'scan_view.dart';
 import 'slim_switch.dart';
 import 'sync.dart';
+import 'ui_scale.dart';
 import 'visit_info.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await UiScale.load();
   // Desktop (for testing on your laptop) needs the FFI database factory.
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     sqfliteFfiInit();
@@ -61,6 +63,45 @@ class ParkingApp extends StatelessWidget {
         switchTheme: const SwitchThemeData(
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
+      ),
+      builder: (context, child) => ValueListenableBuilder<double>(
+        valueListenable: UiScale.value,
+        builder: (context, choice, _) {
+        final mq = MediaQuery.of(context);
+        const designW = 430.0; // layout width the app is designed for
+        final base = mq.size.width < designW ? mq.size.width / designW : 1.0;
+        final s = base * choice; // choice = multiplier on top of Auto
+        final data = mq.copyWith(
+          size: Size(mq.size.width / s, mq.size.height / s),
+          padding: mq.padding / s,
+          viewPadding: mq.viewPadding / s,
+          viewInsets: mq.viewInsets / s,
+          textScaler: mq.textScaler.clamp(
+            minScaleFactor: 0.9,
+            maxScaleFactor: 1.1,
+          ),
+        );
+        final app = MediaQuery(data: data, child: child!);
+        if (s == 1.0) return app;
+        return ClipRect(
+          child: OverflowBox(
+            alignment: Alignment.topLeft,
+            minWidth: 0,
+            minHeight: 0,
+            maxWidth: data.size.width,
+            maxHeight: data.size.height,
+            child: Transform.scale(
+              scale: s,
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: data.size.width,
+                height: data.size.height,
+                child: app,
+              ),
+            ),
+          ),
+        );
+        },
       ),
       home: const ModePage(),
     );
@@ -172,9 +213,41 @@ class _ModePageState extends State<ModePage> {
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Column(
             children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: PopupMenuButton<double>(
+                  icon: const Icon(Icons.format_size, size: 20),
+                  tooltip: 'Screen size',
+                  onSelected: UiScale.set,
+                  itemBuilder: (_) {
+                    final cur = UiScale.value.value;
+                    final opts = {
+                      1.15: 'Large',
+                      1.0: 'Auto (default)',
+                      0.9: 'Small',
+                      0.8: 'Smaller',
+                      0.7: 'Tiny',
+                      0.6: 'Tiniest',
+                    };
+                    return [
+                      for (final o in opts.entries)
+                        CheckedPopupMenuItem<double>(
+                          value: o.key,
+                          checked: (cur - o.key).abs() < 0.001,
+                          child: Text(o.value),
+                        ),
+                    ];
+                  },
+                ),
+              ),
               Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: LayoutBuilder(
+                  builder: (context, bc) => SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: bc.maxHeight),
+                      child: Center(
+                        child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     ParkitLogo(size: 96, color: cs.primary),
                     const SizedBox(height: 8),
@@ -230,6 +303,10 @@ class _ModePageState extends State<ModePage> {
                       ),
                     ),
                   ],
+                ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               const Divider(height: 1),
