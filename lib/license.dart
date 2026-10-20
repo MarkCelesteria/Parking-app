@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ed25519_edwards/ed25519_edwards.dart' as ed;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Public key (hex) printed by: dart run tool/license_tool.dart keygen
@@ -27,7 +28,31 @@ class LicenseService {
           int.parse(s.substring(i, i + 2), radix: 16),
       ]);
 
-  static String _today() {
+  static String? _fake; // debug builds only
+
+  static Future<void> _loadFake() async {
+    _fake = kDebugMode
+        ? (await SharedPreferences.getInstance()).getString('debug_date')
+        : null;
+  }
+
+  /// Debug builds only: pretend today is [d] (yyyy-MM-dd). null = real date.
+  static Future<void> setDebugDate(String? d) async {
+    if (!kDebugMode) return;
+    final sp = await SharedPreferences.getInstance();
+    if (d == null) {
+      await sp.remove('debug_date');
+    } else {
+      await sp.setString('debug_date', d);
+    }
+    _fake = d;
+    // keep the "date was set back" guard happy
+    await sp.setString('license_seen', _today());
+  }
+
+  static String _today() => _fake ?? _real();
+
+  static String _real() {
     final n = DateTime.now();
     return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
   }
@@ -81,6 +106,7 @@ class LicenseService {
   }
 
   static Future<LicenseStatus> status() async {
+    await _loadFake();
     final sp = await SharedPreferences.getInstance();
     final today = _today();
 
@@ -93,9 +119,12 @@ class LicenseService {
       await sp.setString('license_seen', today);
     }
 
+    final dbg = kDebugMode ? sp.getString('debug_license') : null;
     final code = sp.getString('license');
-    if (code == null) return const LicenseStatus(false, 'Not licensed');
-    final exp = await _check(code);
+    if (dbg == null && code == null) {
+      return const LicenseStatus(false, 'Not licensed');
+    }
+    final exp = dbg ?? await _check(code!);
     if (exp == null) {
       return LicenseStatus(false, _why);
     }
@@ -117,11 +146,22 @@ class LicenseService {
   }
 
   /// Test only: removes the saved license.
-  static Future<void> remove() async =>
-      (await SharedPreferences.getInstance()).remove('license');
+  static Future<void> remove() async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.remove('license');
+    await sp.remove('debug_license');
+  }
+
+  /// Debug builds only: fake license. [exp] = 'PERM' or yyyy-MM-dd.
+  static Future<void> setDebugLicense(String exp) async {
+    if (!kDebugMode) return;
+    await (await SharedPreferences.getInstance())
+        .setString('debug_license', exp);
+  }
 
   /// Saves a pasted license. Returns an error message, or null if it worked.
   static Future<String?> import(String code) async {
+    await _loadFake();
     final c = code.replaceAll(RegExp(r'\s'), '');
     final exp = await _check(c);
     if (exp == null) return _why;

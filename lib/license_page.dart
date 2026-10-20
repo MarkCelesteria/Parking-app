@@ -74,6 +74,49 @@ class _LicensePageState extends State<LicensePage> {
     }
   }
 
+  Future<void> _fake() async {
+    String ymd(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final r = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: const Text('Fake license (debug only)'),
+        children: [
+          for (final o in const {
+            'PERM': 'Permanent',
+            '1': '1 day',
+            '7': '7 days',
+            '30': '30 days',
+            'date': 'Pick end date...',
+          }.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, o.key),
+              child: Text(o.value),
+            ),
+        ],
+      ),
+    );
+    if (r == null || !mounted) return;
+    String exp;
+    if (r == 'PERM') {
+      exp = 'PERM';
+    } else if (r == 'date') {
+      final d = await showDatePicker(
+        context: context,
+        initialDate: DateTime.now(),
+        firstDate: DateTime.now(),
+        lastDate: DateTime(2100),
+      );
+      if (d == null) return;
+      exp = ymd(d);
+    } else {
+      exp = ymd(DateTime.now().add(Duration(days: int.parse(r) - 1)));
+    }
+    await LicenseService.setDebugLicense(exp);
+    await _load();
+    if (mounted && (_st?.ok ?? false)) widget.onValid?.call(context);
+  }
+
   Future<void> _contact() async {
     final r = await showModalBottomSheet<String>(
       context: context,
@@ -238,6 +281,38 @@ class _LicensePageState extends State<LicensePage> {
               ],
             ],
           ),
+          if (kDebugMode)
+            Row(children: [
+              TextButton.icon(
+                icon: const Icon(Icons.event),
+                label: const Text('Debug date'),
+                onPressed: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: DateTime.now(),
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2100),
+                  );
+                  if (d == null) return;
+                  await LicenseService.setDebugDate(
+                      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+                  await _load();
+                },
+              ),
+              TextButton(
+                onPressed: () async {
+                  await LicenseService.setDebugDate(null);
+                  await _load();
+                },
+                child: const Text('Real date'),
+              ),
+            ]),
+          if (kDebugMode)
+            TextButton.icon(
+              icon: const Icon(Icons.bug_report_outlined),
+              label: const Text('Fake license (debug)'),
+              onPressed: _fake,
+            ),
           if (_err != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
