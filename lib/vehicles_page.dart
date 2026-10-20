@@ -350,7 +350,14 @@ class _VehiclesPageState extends State<VehiclesPage> {
                         if (owed > 0)
                           'owes $owed${owedAmt > 0 ? ' · ₱${owedAmt.toStringAsFixed(0)}' : ''}',
                       ].join(' · ');
+                      final su = (r['sub_until'] as int?) ?? 0;
+                      final subName = r['sub_name'] as String?;
                       final tags = [
+                        if (_p.subscription &&
+                            su > DateTime.now().millisecondsSinceEpoch)
+                          _tag(
+                              'SUB${subName == null ? '' : ' · $subName'} · until ${ymd(su)}',
+                              Colors.purple.shade100),
                         if (_p.isExempt(plate))
                           _tag('EXEMPT', Colors.blue.shade100),
                         if (_p.watchNote(plate) != null)

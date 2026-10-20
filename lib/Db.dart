@@ -660,11 +660,13 @@ class AppDb {
 
   Future<List<Map<String, Object?>>> vehicleList({String q = ''}) async {
     final d = await _database;
-    return d.query('vehicles',
-        where: q.isEmpty ? null : 'plate LIKE ?',
-        whereArgs: q.isEmpty ? null : ['%$q%'],
-        orderBy: 'last_scan DESC',
-        limit: 200);
+    return d.rawQuery(
+        'SELECT ve.*, '
+        '(SELECT s.until FROM subs s WHERE s.plate = ve.plate) AS sub_until, '
+        '(SELECT s.name FROM subs s WHERE s.plate = ve.plate) AS sub_name '
+        'FROM vehicles ve${q.isEmpty ? '' : ' WHERE ve.plate LIKE ?'} '
+        'ORDER BY ve.last_scan DESC LIMIT 200',
+        [if (q.isNotEmpty) '%$q%']);
   }
 
   /// A saved vehicle (or look-alike, as scan() matches) exists for [plate].
