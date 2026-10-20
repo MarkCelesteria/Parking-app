@@ -1032,7 +1032,8 @@ class _HomePageState extends State<HomePage> {
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   if (_p.extraPay && _p.hasPrice)
                     IconButton(
-                      icon: const Icon(Icons.local_offer_outlined),
+                      icon: const Icon(Icons.local_offer_outlined,
+                          size: 18, color: Colors.black45),
                       tooltip: 'Extra payment',
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _extra(v),

@@ -144,6 +144,7 @@ class Profile {
   final bool overnight;
   final int nightStart, nightEnd; // minutes after midnight
   final Map<String, double> nightRates; // ₱ per started hour, per vehicle type
+  final Map<String, String> typeNames; // custom labels, profile form only
 
   const Profile({
     required this.slot,
@@ -179,6 +180,7 @@ class Profile {
     this.nightStart = 1320, // 10:00 PM
     this.nightEnd = 300, // 5:00 AM
     this.nightRates = const {},
+    this.typeNames = const {},
   });
 
   factory Profile.join() => const Profile(
@@ -334,6 +336,7 @@ class Profile {
         'nightStart': nightStart,
         'nightEnd': nightEnd,
         'nightRates': nightRates,
+        'typeNames': typeNames,
         'multiRate': multiRate,
         'rates': rates.map((r) => r.toJson()).toList(),
         'typeRates': {
@@ -393,6 +396,10 @@ class Profile {
         nightRates: {
           for (final e in ((j['nightRates'] as Map?) ?? {}).entries)
             e.key as String: (e.value as num).toDouble(),
+        },
+        typeNames: {
+          for (final e in ((j['typeNames'] as Map?) ?? {}).entries)
+            e.key as String: e.value as String,
         },
         multiRate: (j['multiRate'] as bool?) ?? false,
         rates: [

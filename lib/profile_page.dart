@@ -335,6 +335,69 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         return v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
       }()),
   };
+  late final Map<String, String> _tn = {...?widget.initial?.typeNames};
+
+  String _tName(String k) => _tn[k] ?? kVehicleTypes[k] ?? k;
+
+  Future<void> _renameType(String k) async {
+    final c = TextEditingController(text: _tName(k));
+    final r = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Rename'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          maxLength: 20,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(hintText: kVehicleTypes[k]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, c.text.trim()),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    if (r == null) return;
+    setState(() {
+      if (r.isEmpty || r == kVehicleTypes[k]) {
+        _tn.remove(k);
+      } else {
+        _tn[k] = r;
+      }
+    });
+  }
+
+  /// Price box with the vehicle name on the left; double-tap the name to rename.
+  Widget _typeField(String k, TextEditingController? c, String suffix) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onDoubleTap: () => _renameType(k),
+              child: SizedBox(
+                width: 120,
+                child: Text('${_tName(k)}$suffix'),
+              ),
+            ),
+            Expanded(
+              child: TextField(
+                controller: c,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration:
+                    const InputDecoration(border: OutlineInputBorder()),
+              ),
+            ),
+          ],
+        ),
+      );
+
   late PayMode _mode = widget.initial?.mode ?? PayMode.day;
   late bool _scanTime = widget.initial?.scanTime ?? true;
   late bool _paidTime = widget.initial?.paidTime ?? true;
@@ -541,47 +604,17 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             style: TextStyle(fontSize: 12)),
       ],
       const SizedBox(height: 12),
-      TextField(
-        controller: _sPrice,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: InputDecoration(
-          labelText: hourly ? 'Car ₱ per block' : 'Car ₱',
-          border: const OutlineInputBorder(),
-        ),
-      ),
+      _typeField('car', _sPrice, hourly ? ' ₱ per block' : ' ₱'),
       const SizedBox(height: 12),
       for (final e in kVehicleTypes.entries)
-        if (e.key != 'car')
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: TextField(
-              controller: _sTp[e.key],
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: '${e.value} ₱',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          ),
+        if (e.key != 'car') _typeField(e.key, _sTp[e.key], ' ₱'),
       const Text('Empty = same as Car.', style: TextStyle(fontSize: 12)),
       if (hourly && _night) ...[
         const SizedBox(height: 12),
         const Text('Overnight ₱ per hour (empty = no overnight rate)'),
         const SizedBox(height: 8),
         for (final e in kVehicleTypes.entries)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: TextField(
-              controller: _sNr[e.key],
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: '${e.value} overnight ₱',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          ),
+          _typeField(e.key, _sNr[e.key], ' overnight ₱'),
       ],
     ];
   }
@@ -917,6 +950,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                       if (_pd(e.value) > 0)
                         e.key: [RateTier(_hMinutes, _pd(e.value))],
                   },
+        typeNames: {..._tn},
         scanTime: hourly || _scanTime,
         paidTime: _paidTime,
         color: _color,
@@ -998,7 +1032,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 children: [
                   for (final e in kVehicleTypes.entries)
                     ChoiceChip(
-                      label: Text(e.value),
+                      label: Text(_tName(e.key)),
                       selected: _rt == e.key,
                       onSelected: (_) => setState(() => _rt = e.key),
                     ),
@@ -1036,32 +1070,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               const Text('Every started block is charged',
                   style: TextStyle(fontSize: 12)),
               const SizedBox(height: 12),
-              TextField(
-                controller: _price,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Car ₱ per block (optional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
+              _typeField('car', _price, ' ₱ per block'),
               const SizedBox(height: 16),
               const Text('Price per vehicle type (empty = same as Car)'),
               const SizedBox(height: 8),
               for (final e in kVehicleTypes.entries)
-                if (e.key != 'car')
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: TextField(
-                      controller: _tp[e.key],
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: '${e.value} ₱',
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
+                if (e.key != 'car') _typeField(e.key, _tp[e.key], ' ₱'),
             ],
             SlimSwitchTile(
               contentPadding: EdgeInsets.zero,
@@ -1138,18 +1152,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               const SizedBox(height: 8),
               for (final e in kVehicleTypes.entries)
                 if (!_secOn)
-                  Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: TextField(
-                    controller: _nr[e.key],
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                      labelText: '${e.value} overnight ₱ per hour',
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ),
+                  _typeField(e.key, _nr[e.key], ' overnight ₱ per hour'),
               Text(
                   _secOn
                       ? 'Overnight rates are set in each section.'
@@ -1171,30 +1174,10 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             ],
             if (!_secDay) ...[
               const SizedBox(height: 12),
-              TextField(
-                controller: _price,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Car ₱ (optional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
+              _typeField('car', _price, ' ₱'),
               const SizedBox(height: 12),
               for (final e in kVehicleTypes.entries)
-                if (e.key != 'car')
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: TextField(
-                      controller: _tp[e.key],
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: '${e.value} ₱',
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
+                if (e.key != 'car') _typeField(e.key, _tp[e.key], ' ₱'),
               const Text('Empty = same as Car.', style: TextStyle(fontSize: 12)),
             ] else if (_secs.isNotEmpty) ...[
               ..._sectionEditor(),
@@ -1243,7 +1226,6 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           const SizedBox(height: 16),
           ExpansionTile(
             title: const Text('Advanced'),
-            initiallyExpanded: _rev,
             children: [
               ExpansionTile(
                 leading: const Icon(Icons.payments_outlined),
@@ -1335,7 +1317,6 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ExpansionTile(
                 leading: const Icon(Icons.bar_chart),
                 title: const Text('Data & revenue'),
-                initiallyExpanded: _rev,
                 children: [
                   ListTile(
                     title: const Text('Keep data for'),
