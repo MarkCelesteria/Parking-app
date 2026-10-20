@@ -28,6 +28,7 @@ class Visit {
   final double owedAmt; // money owed for those, at the prices of their days
   final bool own; // created on THIS device (a Join may delete only these)
   final int section; // price section it was scanned in (0 = none)
+  final String? subName; // name of the subscription covering this visit
 
   const Visit({
     required this.id,
@@ -44,6 +45,7 @@ class Visit {
     this.owedAmt = 0,
     this.own = false,
     this.section = 0,
+    this.subName,
   });
 
   bool get paid => paidUntil > DateTime.now().millisecondsSinceEpoch;
@@ -73,6 +75,7 @@ class Visit {
         owedAmt: owedAmt ?? this.owedAmt,
         own: own,
         section: section,
+        subName: subName,
       );
 
   factory Visit.fromMap(Map<String, Object?> m) => Visit(
@@ -90,6 +93,7 @@ class Visit {
         owedAmt: ((m['owed_amt'] as num?) ?? 0).toDouble(),
         own: m['own'] == 1,
         section: (m['section'] as int?) ?? 0,
+        subName: m['sub_name'] as String?,
       );
 }
 
@@ -150,7 +154,8 @@ class AppDb {
       'SELECT v.id, ve.plate, v.day, v.scan_at, v.paid_at, v.paid_until, '
       'v.amount, v.due, v.own, v.section, ve.color, ve.vtype, '
       'MAX(0, ve.owed_n - (CASE WHEN v.paid_until = 0 THEN 1 ELSE 0 END)) AS owed, '
-      'MAX(0, ve.owed_amt - (CASE WHEN v.paid_until = 0 THEN v.due ELSE 0 END)) AS owed_amt '
+      'MAX(0, ve.owed_amt - (CASE WHEN v.paid_until = 0 THEN v.due ELSE 0 END)) AS owed_amt, '
+      '(SELECT s.name FROM subs s WHERE s.plate = ve.plate) AS sub_name '
       'FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id';
 
   /// owed_n += dn, owed_amt += da (never below 0).
@@ -302,7 +307,7 @@ class AppDb {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 11,
+      version: 12,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -364,6 +369,11 @@ class AppDb {
           await d.execute(
               'CREATE INDEX idx_visits_vehicle ON visits(vehicle_id, day)');
         }
+        if (oldV < 12) {
+          try {
+            await d.execute('ALTER TABLE subs ADD COLUMN name TEXT');
+          } catch (_) {}
+        }
       },
       onCreate: (d, v) async {
         await d.execute(_vehiclesSql);
@@ -376,6 +386,7 @@ class AppDb {
           CREATE TABLE subs (
             plate      TEXT PRIMARY KEY,
             until      INTEGER NOT NULL,
+            name       TEXT,
             updated_at INTEGER NOT NULL,
             synced     INTEGER NOT NULL DEFAULT 0
           )
@@ -471,6 +482,7 @@ class AppDb {
       final n = DateTime.now();
       until = DateTime(n.year, n.month, n.day + 1).millisecondsSinceEpoch;
     }
+    String? subName;
     if (_profile.subscription) {
       final s = await d.query(
         'subs',
@@ -481,6 +493,7 @@ class AppDb {
       );
       if (s.isNotEmpty && (s.first['until'] as int) > now) {
         until = s.first['until'] as int;
+        subName = s.first['name'] as String?;
       }
     }
     final due = (until == 0 && _profile.mode != PayMode.hours)
@@ -521,6 +534,7 @@ class AppDb {
         day: day,
         scanAt: now,
         paidUntil: until,
+        subName: subName,
         color: color,
         vtype: vtype,
         due: due,
@@ -1172,9 +1186,10 @@ class AppDb {
           'x': xs['${r['plate']}|${r['day']}'] ?? const [],
         },
     ];
-    final subs = await d.rawQuery('SELECT plate, until FROM subs WHERE $sw', sargs);
+    final subs =
+        await d.rawQuery('SELECT plate, until, name FROM subs WHERE $sw', sargs);
     for (final s in subs) {
-      out.add({'sub': true, 'p': s['plate'], 'u': s['until']});
+      out.add({'sub': true, 'p': s['plate'], 'u': s['until'], 'n': s['name']});
     }
     return out;
   }
@@ -1214,6 +1229,7 @@ class AppDb {
               {
                 'plate': sp,
                 'until': su,
+                'name': r['n'],
                 'updated_at': now,
                 'synced': fromHost ? 1 : 0,
               },
@@ -1456,7 +1472,8 @@ class AppDb {
     return u > 0 && u <= _now() ? u : 0;
   }
 
-  Future<int> addSubscription(String plate, int n, String unit, double price) async {
+  Future<int> addSubscription(String plate, int n, String unit, double price,
+      {String name = ''}) async {
     if (price > 0) {
       await (await _database).insert('sub_sales',
           {'plate': plate, 'day': today(), 'months': n, 'amount': price});
@@ -1472,7 +1489,13 @@ class AppDb {
             .millisecondsSinceEpoch;
     await d.insert(
       'subs',
-      {'plate': plate, 'until': until, 'updated_at': now, 'synced': 0},
+      {
+        'plate': plate,
+        'until': until,
+        'name': name.isEmpty ? null : name,
+        'updated_at': now,
+        'synced': 0,
+      },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
     final rows = await d.rawQuery(

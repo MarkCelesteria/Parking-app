@@ -50,7 +50,9 @@ String visitInfo(Visit v, Profile p) {
     parts.add('paid ${hm(v.paidAt!)}');
   }
   if (v.paid && p.subscription && v.paidAt == null && !p.isExempt(v.plate)) {
-    parts.add('subscribed to ${ymd(v.paidUntil)}');
+    parts.add(v.subName == null
+        ? 'subscribed until ${ymd(v.paidUntil)}'
+        : 'subscribed to ${v.subName} until ${ymd(v.paidUntil)}');
   }
   if (!v.paid && v.paidAt != null && p.mode != PayMode.day) {
     parts.add('expired');

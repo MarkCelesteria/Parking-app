@@ -1029,7 +1029,16 @@ class _HomePageState extends State<HomePage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           v.paid
-              ? const Chip(label: Text('PAID'))
+              ? Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (_p.extraPay && _p.hasPrice)
+                    IconButton(
+                      icon: const Icon(Icons.add_card_outlined),
+                      tooltip: 'Extra payment',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _extra(v),
+                    ),
+                  const Chip(label: Text('PAID')),
+                ])
               : TextButton(
                   onPressed: () => _payTap(v),
                   child: Text(payLabel(_p, v)),

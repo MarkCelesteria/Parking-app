@@ -727,6 +727,57 @@ class _AllDataPageState extends State<AllDataPage> {
     await _load();
   }
 
+  Future<void> _extra(Visit v) async {
+    if (_p.extras.isNotEmpty) {
+      final it = await showDialog<ExtraItem>(
+        context: context,
+        builder: (d) => SimpleDialog(
+          title: Text('Extra payment · ${v.plate}'),
+          children: [
+            for (final e in _p.extras)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(d, e),
+                child: Text(
+                    '${e.name} · ₱${e.price == e.price.truncateToDouble() ? e.price.toInt() : e.price}'),
+              ),
+          ],
+        ),
+      );
+      if (it == null) return;
+      await AppDb.instance.addExtra(v, it.price, name: it.name);
+    } else {
+      final c = TextEditingController();
+      final x = await showDialog<double>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Extra payment · ${v.plate}'),
+          content: TextField(
+            controller: c,
+            autofocus: true,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Amount ₱'),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final n = double.tryParse(c.text.trim());
+                if (n != null && n > 0) Navigator.pop(d, n);
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      );
+      if (x == null) return;
+      await AppDb.instance.addExtra(v, x);
+    }
+    await _load();
+  }
+
   Future<void> _pickDay() async {
     if (_days.isEmpty || _p.isJoin) return;
     final list = _days.toList()..sort();
@@ -929,7 +980,19 @@ class _AllDataPageState extends State<AllDataPage> {
                         title: Text(v.plate),
                         subtitle: Text(_unpaid ? '${v.day}  ${visitInfo(v, _p)}' : visitInfo(v, _p)),
                         trailing: (v.paid || (v.day != AppDb.instance.today() && v.paidUntil > 0))
-                            ? const Chip(label: Text('PAID'))
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_p.extraPay && _p.hasPrice)
+                                    IconButton(
+                                      icon: const Icon(Icons.add_card_outlined),
+                                      tooltip: 'Extra payment',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () => _extra(v),
+                                    ),
+                                  const Chip(label: Text('PAID')),
+                                ],
+                              )
                             : TextButton(
                                 onPressed: () => _pay(v),
                                 child: const Text('Mark paid'),

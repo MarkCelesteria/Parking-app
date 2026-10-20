@@ -206,7 +206,8 @@ class _VehiclesPageState extends State<VehiclesPage> {
       ),
     );
     if (s == null) return;
-    await AppDb.instance.addSubscription(plate, s.n, s.unit, s.prices[vt]!);
+    await AppDb.instance
+        .addSubscription(plate, s.n, s.unit, s.prices[vt]!, name: s.label);
     await _load();
   }
 
