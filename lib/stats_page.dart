@@ -29,6 +29,7 @@ class _StatsPageState extends State<StatsPage> {
   late String _day = widget.day; // day shown in the day card
   Set<String> _days = {}; // days that have data
   List<Map<String, Object?>> _dx = [], _x = []; // extras: day card / month card
+  List<Map<String, Object?>> _ceDay = [], _ceMonth = []; // custom expenses
 
   Profile get _p => widget.profile;
 
@@ -59,8 +60,12 @@ class _StatsPageState extends State<StatsPage> {
     final x = (await AppDb.instance.extrasInMonth(ym))
         .where((r) => r['day'] == _day)
         .toList();
+    final ce = (await AppDb.instance.dayExpensesInMonth(ym))
+        .where((r) => r['day'] == _day)
+        .toList();
     if (mounted) {
       setState(() {
+        _ceDay = ce;
         _dv = v;
         _dSales = s;
         _dAdv = a;
@@ -93,6 +98,7 @@ class _StatsPageState extends State<StatsPage> {
   Future<void> _loadMonth() async {
     var v = <Visit>[];
     var x = <Map<String, Object?>>[];
+    var ce = <Map<String, Object?>>[];
     final s = <String, double>{}, a = <String, double>{};
     if (_rFrom != null && _rTo != null) {
       var m = DateTime(int.parse(_rFrom!.substring(0, 4)),
@@ -105,6 +111,7 @@ class _StatsPageState extends State<StatsPage> {
         s.addAll(await AppDb.instance.subSalesInMonth(ym));
         a.addAll(await AppDb.instance.advInMonth(ym));
         x += await AppDb.instance.extrasInMonth(ym);
+        ce += await AppDb.instance.dayExpensesInMonth(ym);
         m = DateTime(m.year, m.month + 1, 1);
       }
       bool ok(String d) => d.compareTo(_rFrom!) >= 0 && d.compareTo(_rTo!) <= 0;
@@ -112,16 +119,19 @@ class _StatsPageState extends State<StatsPage> {
       s.removeWhere((k, _) => !ok(k));
       a.removeWhere((k, _) => !ok(k));
       x = x.where((r) => ok(r['day'] as String)).toList();
+      ce = ce.where((r) => ok(r['day'] as String)).toList();
     } else if (_month != null) {
       v = await AppDb.instance.visitsInMonth(_month!);
       s.addAll(await AppDb.instance.subSalesInMonth(_month!));
       a.addAll(await AppDb.instance.advInMonth(_month!));
       x = await AppDb.instance.extrasInMonth(_month!);
+      ce = await AppDb.instance.dayExpensesInMonth(_month!);
     }
     if (mounted) {
       setState(() {
         _v = v;
         _x = x;
+        _ceMonth = ce;
         _sales = s;
         _adv = a;
         _sel = null;
@@ -494,7 +504,23 @@ class _StatsPageState extends State<StatsPage> {
         _dv.fold<double>(0, (a, v) => a + v.amount) + _dSales + _dAdv;
     final dUn = _dv.where(_unpaid).toList();
     final dUnMoney = dUn.fold<double>(0, (a, v) => a + v.due);
-    final dCost = _p.revenue ? _dayCost(_day, dEarned) : null;
+    final dCost0 = _p.revenue ? _dayCost(_day, dEarned) : null;
+    final ceDay = !_p.dayExp
+        ? 0.0
+        : _ceDay.fold<double>(
+            0, (a, r) => a + (r['amount'] as num).toDouble());
+    final dCost = (dCost0 != null && ceDay > 0)
+        ? CostResult(
+            dCost0.fixed,
+            dCost0.percent + ceDay,
+            0,
+            dCost0.fixedPerDay,
+            <MapEntry<String, double>>[
+              ...dCost0.items,
+              for (final r in _ceDay)
+                MapEntry(r['name'] as String, (r['amount'] as num).toDouble()),
+            ])
+        : dCost0;
     for (final v in _v) {
       final d = idx(v.day);
       if (d >= 0 && d < dim) daily[d] += v.amount;
@@ -503,11 +529,26 @@ class _StatsPageState extends State<StatsPage> {
       final d = idx(e.key);
       if (d >= 0 && d < dim) daily[d] += e.value;
     }
-    final cost = (_p.revenue && _month != null)
+    final cost0 = (_p.revenue && _month != null)
         ? (inRange
             ? _rangeCost(daily)
             : monthCosts(_p.expenses, _p.pctAfterFixed, _month!, earned))
         : null;
+    final ceMonth = !_p.dayExp
+        ? 0.0
+        : _ceMonth.fold<double>(
+            0, (a, r) => a + (r['amount'] as num).toDouble());
+    final cost = (cost0 != null && ceMonth > 0)
+        ? CostResult(
+            cost0.fixed,
+            cost0.percent + ceMonth,
+            cost0.breakEven + ceMonth,
+            cost0.fixedPerDay,
+            <MapEntry<String, double>>[
+              ...cost0.items,
+              MapEntry('Daily expenses', ceMonth),
+            ])
+        : cost0;
     final green = Colors.green.shade700;
     final red = Colors.red.shade700;
     final orange = Colors.orange.shade800;

@@ -123,6 +123,7 @@ class Profile {
   final Map<String, double> typePrices; // per vehicle type, overrides default
   final bool scanTime, paidTime, color;
   final bool revenue, pctAfterFixed;
+  final bool notesOn, dayExp; // notes / custom daily expenses in All data
   final List<String> exempt;
   final Map<String, String> watch; // plate -> reason
   final bool haptic;
@@ -157,6 +158,8 @@ class Profile {
     this.paidTime = true,
     this.color = false,
     this.revenue = false,
+    this.notesOn = true,
+    this.dayExp = true,
     this.pctAfterFixed = false,
     this.expenses = const [],
     this.exempt = const [],
@@ -317,6 +320,8 @@ class Profile {
         'paidTime': paidTime,
         'color': color,
         'revenue': revenue,
+        'notesOn': notesOn,
+        'dayExp': dayExp,
         'pctAfterFixed': pctAfterFixed,
         'exempt': exempt,
         'watch': watch,
@@ -361,6 +366,8 @@ class Profile {
         paidTime: j['paidTime'] as bool,
         color: j['color'] as bool,
         revenue: (j['revenue'] as bool?) ?? false,
+        notesOn: (j['notesOn'] as bool?) ?? true,
+        dayExp: (j['dayExp'] as bool?) ?? true,
         pctAfterFixed: (j['pctAfterFixed'] as bool?) ?? false,
         exempt: [
           for (final e in ((j['exempt'] as List?) ?? [])) e as String

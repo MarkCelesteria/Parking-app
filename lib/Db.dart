@@ -313,11 +313,21 @@ class AppDb {
     )
   ''';
 
+  static const _dxSql = '''
+    CREATE TABLE IF NOT EXISTS day_expenses (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      day        TEXT NOT NULL,
+      name       TEXT NOT NULL,
+      amount     REAL NOT NULL,
+      created_at INTEGER NOT NULL
+    )
+  ''';
+
   Future<Database> _open() async {
     final path = p.join(await getDatabasesPath(), _profile.dbName);
     return openDatabase(
       path,
-      version: 13,
+      version: 14,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE visits ADD COLUMN vtype TEXT');
@@ -385,6 +395,7 @@ class AppDb {
           } catch (_) {}
         }
         if (oldV < 13) await d.execute(_notesSql);
+        if (oldV < 14) await d.execute(_dxSql);
       },
       onCreate: (d, v) async {
         await d.execute(_vehiclesSql);
@@ -393,6 +404,7 @@ class AppDb {
         await d.execute(_advSql);
         await d.execute(_extraSql);
         await d.execute(_notesSql);
+        await d.execute(_dxSql);
         await d.execute('CREATE INDEX idx_visits_day ON visits(day)');
         await d.execute('''
           CREATE TABLE subs (
@@ -1559,6 +1571,31 @@ class AppDb {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  // ---------------- custom daily expenses ----------------
+
+  Future<List<Map<String, Object?>>> dayExpensesOn(String day) async {
+    final d = await _database;
+    return d.query('day_expenses',
+        where: 'day = ?', whereArgs: [day], orderBy: 'created_at');
+  }
+
+  Future<List<Map<String, Object?>>> dayExpensesInMonth(String ym) async {
+    final d = await _database;
+    return d.query('day_expenses',
+        where: 'day LIKE ?', whereArgs: ['$ym-%'], orderBy: 'created_at');
+  }
+
+  Future<void> addDayExpense(String day, String name, double amount) async {
+    final d = await _database;
+    await d.insert('day_expenses',
+        {'day': day, 'name': name, 'amount': amount, 'created_at': _now()});
+  }
+
+  Future<void> deleteDayExpense(int id) async {
+    final d = await _database;
+    await d.delete('day_expenses', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<List<Visit>> todayList() async {

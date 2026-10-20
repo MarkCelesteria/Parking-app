@@ -155,6 +155,7 @@ class _AllDataPageState extends State<AllDataPage> {
   String? _color; // color key, '' = no color set
   TimeOfDay? _from, _to;
   List<Map<String, Object?>> _notes = [];
+  List<Map<String, Object?>> _exp = [];
 
   Profile get _p => AppDb.instance.profile;
 
@@ -196,11 +197,13 @@ class _AllDataPageState extends State<AllDataPage> {
     final all = (_unpaid && !_p.isJoin) ? await AppDb.instance.allUnpaid(q: _q) : await AppDb.instance.visitsOn(_day, q: _q);
     final r = all.where(_match).toList();
     final notes = await AppDb.instance.notesOn(_noteDay);
+    final exps = await AppDb.instance.dayExpensesOn(_noteDay);
     if (mounted) {
       setState(() {
         _days = days.toSet();
         _rows = r;
         _notes = notes;
+        _exp = exps;
       });
     }
   }
@@ -931,6 +934,114 @@ class _AllDataPageState extends State<AllDataPage> {
     await _load();
   }
 
+  Future<void> _addExpense() async {
+    final n = TextEditingController();
+    final a = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(
+            'Expense · ${_noteDay == AppDb.instance.today() ? 'Today' : _noteDay}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: n,
+              autofocus: true,
+              maxLength: 40,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Name'),
+            ),
+            TextField(
+              controller: a,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Amount ₱'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final v = double.tryParse(a.text.trim());
+              if (n.text.trim().isEmpty || v == null || v <= 0) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Enter a name and an amount')));
+                return;
+              }
+              Navigator.pop(d, true);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await AppDb.instance
+        .addDayExpense(_noteDay, n.text.trim(), double.parse(a.text.trim()));
+    await _load();
+  }
+
+  Future<void> _delExpense(int id) async {
+    await AppDb.instance.deleteDayExpense(id);
+    await _load();
+  }
+
+  Widget _expBox() {
+    if (!_p.revenue || !_p.dayExp || _p.isJoin) {
+      return const SizedBox.shrink();
+    }
+    final total =
+        _exp.fold<double>(0, (s, r) => s + (r['amount'] as num).toDouble());
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Text('Expenses · ₱${total.toStringAsFixed(0)}',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: _addExpense,
+              icon: const Icon(Icons.add),
+              label: const Text('Add expense'),
+            ),
+          ]),
+          if (_exp.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 150),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final r in _exp)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(r['name'] as String),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                              '₱${(r['amount'] as num).toStringAsFixed(0)}'),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _delExpense(r['id'] as int),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _notesBox() => Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
         child: Column(
@@ -1076,7 +1187,8 @@ class _AllDataPageState extends State<AllDataPage> {
               ],
             ),
           ),
-          _notesBox(),
+          if (_p.notesOn) _notesBox(),
+          _expBox(),
           Expanded(
             child: _rows.isEmpty
                 ? const Center(child: Text('No records'))

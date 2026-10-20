@@ -403,6 +403,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late bool _paidTime = widget.initial?.paidTime ?? true;
   late bool _color = widget.initial?.color ?? false;
   late bool _rev = widget.initial?.revenue ?? false;
+  late bool _notesOn = widget.initial?.notesOn ?? true;
+  late bool _dayExp = widget.initial?.dayExp ?? true;
   late bool _after = widget.initial?.pctAfterFixed ?? false;
   late List<Expense> _exp = [...?widget.initial?.expenses];
   late List<String> _ex = [...?widget.initial?.exempt];
@@ -985,6 +987,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         paidTime: _paidTime,
         color: _color,
         revenue: _rev,
+        notesOn: _notesOn,
+        dayExp: _dayExp,
         pctAfterFixed: _after,
         expenses: _exp,
         exempt: _ex,
@@ -1442,6 +1446,21 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     value: _rev,
                     onChanged: (v) => setState(() => _rev = v),
                   ),
+                  SlimSwitchTile(
+                    title: const Text('Notes'),
+                    subtitle:
+                        const Text('Add notes per day in All data (kept 1 month)'),
+                    value: _notesOn,
+                    onChanged: (v) => setState(() => _notesOn = v),
+                  ),
+                  if (_rev)
+                    SlimSwitchTile(
+                      title: const Text('Custom daily expenses'),
+                      subtitle: const Text(
+                          'Add one-off expenses per day in All data'),
+                      value: _dayExp,
+                      onChanged: (v) => setState(() => _dayExp = v),
+                    ),
                   if (_rev) ...[
                     ListTile(
                       title: const Text('Expenses'),
