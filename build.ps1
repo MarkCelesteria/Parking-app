@@ -10,6 +10,12 @@ if ($LASTEXITCODE -ne 0) { Write-Host "Build failed"; exit 1 }
 $out = "build\app\outputs\flutter-apk"
 Copy-Item "$out\app-release.apk" "build\ParkIT-$versionName.apk" -Force
 
+flutter build apk --no-pub --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+if ($LASTEXITCODE -ne 0) { throw 'Processor-specific APK build failed' }
+foreach ($abi in 'arm64-v8a', 'armeabi-v7a', 'x86_64') {
+    Copy-Item "$out\app-$abi-release.apk" "build\ParkIT-$versionName-$abi.apk" -Force -ErrorAction Stop
+}
+
 # keep this build's symbols so crash reports can still be decoded later
 New-Item -ItemType Directory -Force -Path "symbols_archive" | Out-Null
 Copy-Item "build\symbols" "symbols_archive\$tag" -Recurse -Force

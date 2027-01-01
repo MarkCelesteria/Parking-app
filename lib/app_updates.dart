@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:isolate';
 
@@ -19,7 +20,16 @@ class Updates {
       _checking ??= _fetch().whenComplete(() => _checking = null);
 
   static Future<UpdateFile?> _fetch() async {
-    final result = await latestUpdate(windows: Platform.isWindows);
+    final abi = switch (Abi.current()) {
+      Abi.androidArm64 => 'arm64-v8a',
+      Abi.androidArm => 'armeabi-v7a',
+      Abi.androidX64 => 'x86_64',
+      _ => null,
+    };
+    final result = await latestUpdate(
+      windows: Platform.isWindows,
+      androidAbi: abi,
+    );
     final p = await SharedPreferences.getInstance();
     await p.setString('update.version', result?.version ?? '');
     await p.setInt('update.checked', DateTime.now().millisecondsSinceEpoch);
@@ -29,6 +39,13 @@ class Updates {
 
   static Future<void> onOpen() async {
     if (!supported) return;
+    if (Platform.isAndroid) {
+      try {
+        await DevicePrefs.native.invokeMethod<bool>('cleanInstalledUpdate');
+      } catch (_) {
+        // A cache cleanup error should never prevent an update check.
+      }
+    }
     try {
       final p = await SharedPreferences.getInstance();
       if (!(p.getBool('update.auto') ?? true)) return;

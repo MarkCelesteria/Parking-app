@@ -18,6 +18,16 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    packaging {
+        jniLibs {
+            // Android uses the platform sqflite plugin. Only desktop uses FFI.
+            excludes += "**/libsqlite3.so"
+            // Compress the universal fallback. A single-ABI build can run
+            // directly from its APK without an extracted copy of each library.
+            useLegacyPackaging = project.findProperty("split-per-abi") != "true"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -49,8 +59,8 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
@@ -8,7 +9,6 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'db.dart';
-import 'plate.dart';
 import 'scanner.dart';
 import 'ocr.dart';
 
@@ -17,32 +17,38 @@ import 'package:image/image.dart' as im;
 /// Small live-camera box showing only the scan area. Calls [onPlate] for each
 /// confirmed plate, with the other readings seen for it (to pick from).
 class ScanView extends StatefulWidget {
-  final Future<void> Function(
+  final Future<String?> Function(
     String plate,
     List<String> alts,
-    Uint8List? photo,
+    Future<Uint8List> Function()? photo,
     bool review,
   )
   onPlate;
   final bool Function()? isPaused;
   final bool torch;
   final Listenable? sleepOn; // notified -> camera goes idle (tap to turn on)
+  final Listenable? reloadPlates;
   const ScanView({
     super.key,
     required this.onPlate,
     this.isPaused,
     this.torch = false,
     this.sleepOn,
+    this.reloadPlates,
   });
 
   @override
   State<ScanView> createState() => _ScanViewState();
 }
 
-class _ScanViewState extends State<ScanView> {
+class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
   CameraController? _cam;
   final _scanner = PlateScanner();
-  final _votes = PlateVotes();
+  final _reads = LiveReads();
+  final _repeat = RepeatGuard();
+  final _clock = Stopwatch()..start();
+  bool _preparing = true;
+  int? _lastDecisionMs;
   bool get _boost => AppDb.instance.profile.on('boost');
   bool _autoTorch = false;
   int _frame = 0;
@@ -50,8 +56,7 @@ class _ScanViewState extends State<ScanView> {
   double _zoom = 1, _maxZoom = 1;
   int get _repeatMs =>
       AppDb.instance.profile.number('cooldown', 3).clamp(1, 600) * 1000;
-  Uint8List? _crop(InputImage img) {
-    if (!AppDb.instance.profile.on('photo')) return null;
+  static Future<Uint8List> _crop(InputImage img) => Isolate.run(() {
     final m = img.metadata!;
     final gray = im.Image.fromBytes(
       width: m.size.width.toInt(),
@@ -63,18 +68,17 @@ class _ScanViewState extends State<ScanView> {
       im.copyRotate(gray, angle: m.rotation.rawValue),
       quality: 80,
     );
-  }
+  });
 
   Set<String> _known = {};
   bool _busy = false;
   bool _starting = false;
+  bool _background = false, _resumeCamera = false;
   bool _pendingSleep = false;
   Future<void>? _closing; // old camera still shutting down
   Timer? _idle;
-  int _idleSince = 0;
-  static const _idleMs = 30000; // camera off after this long with no new scan
-  int _lastMs = 0, _lastHit = 0, _pauseUntil = 0, _lastAccept = 0;
-  String? _lastKey;
+  int _lastHit = 0;
+  int _knownRevision = 0;
   String _msg = 'Starting camera...';
   double _ar = switch (AppDb.instance.profile.camRes) {
     'high' => 16 / 9,
@@ -91,11 +95,37 @@ class _ScanViewState extends State<ScanView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     widget.sleepOn?.addListener(_onSleepReq);
+    widget.reloadPlates?.addListener(_loadKnown);
+    unawaited(
+      _scanner.prepare().then((_) {
+        _preparing = false;
+        if (mounted && _cam != null) setState(() => _msg = 'Point at a plate');
+      }),
+    );
     _loadKnown();
     _loadAr();
     _init();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _background = false;
+      if (_resumeCamera) {
+        _resumeCamera = false;
+        _wake();
+      }
+    } else if (!_background &&
+        (state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached)) {
+      _background = true;
+      _resumeCamera = !_pendingSleep && (_cam != null || _starting);
+      unawaited(_sleep());
+    }
   }
 
   Future<void> _loadAr() async {
@@ -104,15 +134,12 @@ class _ScanViewState extends State<ScanView> {
   }
 
   Future<void> _loadKnown() async {
+    final revision = ++_knownRevision;
     try {
       final k = await AppDb.instance.knownPlates();
-      if (mounted) _known = k;
+      if (mounted && revision == _knownRevision) _known = k;
     } catch (_) {}
   }
-
-  /// Saved plate and no other saved plate looks like it: safe to accept now.
-  bool _isSure(String plate) =>
-      _known.contains(plate) && savedSuggestions(plate, _known).isEmpty;
 
   @override
   void didUpdateWidget(ScanView old) {
@@ -127,9 +154,12 @@ class _ScanViewState extends State<ScanView> {
 
   Future<void> _init() async {
     _starting = true;
+    CameraController? opening;
     try {
       await _closing;
+      if (!mounted || _background) return;
       final cams = await availableCameras();
+      if (!mounted || _background) return;
       final back = cams.firstWhere(
         (c) => c.lensDirection == CameraLensDirection.back,
         orElse: () => cams.first,
@@ -147,6 +177,7 @@ class _ScanViewState extends State<ScanView> {
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.nv21,
       );
+      opening = c;
       await c.initialize();
       try {
         _maxZoom = (await c.getMaxZoomLevel()).clamp(1.0, 5.0);
@@ -155,13 +186,11 @@ class _ScanViewState extends State<ScanView> {
       try {
         await c.setFocusMode(FocusMode.auto);
       } catch (_) {}
-      if (!mounted) {
-        await c.dispose();
-        return;
-      }
+      if (!mounted || _background) return;
+      opening = null;
       setState(() {
         _cam = c;
-        _msg = 'Point at a plate';
+        _msg = _preparing ? 'Getting scanner ready…' : 'Point at a plate';
       });
       SharedPreferences.getInstance().then(
         (sp) => sp.setDouble(_arKey, c.value.aspectRatio),
@@ -169,7 +198,9 @@ class _ScanViewState extends State<ScanView> {
       try {
         await c.setFlashMode(widget.torch ? FlashMode.torch : FlashMode.off);
       } catch (_) {}
-      c.startImageStream(_onFrame);
+      if (!mounted || c != _cam) return;
+      await c.startImageStream(_onFrame);
+      if (!mounted || c != _cam) return;
       _startIdle();
       _applyTorch();
       if (_pendingSleep) {
@@ -177,9 +208,17 @@ class _ScanViewState extends State<ScanView> {
         _sleep();
       }
     } catch (e) {
-      if (mounted) setState(() => _msg = 'Camera error: $e');
+      if (mounted && !_background) {
+        if (_cam != null) await _sleep();
+        if (mounted) setState(() => _msg = 'Camera error: $e');
+      }
     } finally {
+      await opening?.dispose();
       _starting = false;
+      if (mounted && !_background && _resumeCamera) {
+        _resumeCamera = false;
+        _wake();
+      }
     }
   }
 
@@ -208,19 +247,21 @@ class _ScanViewState extends State<ScanView> {
   void _startIdle() {
     _idle?.cancel();
     if (AppDb.instance.profile.on('continuous')) return;
-    _idleSince = DateTime.now().millisecondsSinceEpoch;
-    _idle = Timer.periodic(const Duration(seconds: 1), (_) {
-      final now = DateTime.now().millisecondsSinceEpoch;
+    _idle = Timer(const Duration(seconds: 30), () {
+      if (!mounted || _cam == null) return;
       if (widget.isPaused?.call() ?? false) {
-        _idleSince = now; // a dialog is open: not idle
-        return;
+        _startIdle();
+      } else {
+        _sleep();
       }
-      if (now - _idleSince >= _idleMs) _sleep();
     });
   }
 
   Future<void> _sleep() async {
     _idle?.cancel();
+    _reads.clear();
+    _autoTorch = false;
+    _darkFrames = 0;
     final c = _cam;
     if (c == null || !mounted) return;
     setState(() {
@@ -233,12 +274,18 @@ class _ScanViewState extends State<ScanView> {
       } catch (_) {}
       await c.dispose();
     }();
+    if (_starting && _background) _resumeCamera = true;
     await _closing;
   }
 
   void _wake() {
-    if (_starting || _cam != null) return;
+    if (_background || _cam != null) return;
+    if (_starting) {
+      _resumeCamera = true;
+      return;
+    }
     setState(() => _msg = 'Starting camera...');
+    _loadKnown();
     _init();
   }
 
@@ -248,9 +295,11 @@ class _ScanViewState extends State<ScanView> {
     final rot = InputImageRotationValue.fromRawValue(deg);
     if (rot == null || f.planes.length != 1) return null;
     final w = f.width, h = f.height;
-    final stride = f.planes.first.bytesPerRow;
     final src = f.planes.first.bytes;
-    if (src.length < stride * h * 3 ~/ 2) return null;
+    final stride = src.length == w * h * 3 ~/ 2
+        ? w
+        : f.planes.first.bytesPerRow;
+    if (stride < w || src.length < stride * h * 3 ~/ 2) return null;
 
     // box (upright fractions) -> sensor-space fractions
     final l = _roi.left, t = _roi.top, r = _roi.right, b = _roi.bottom;
@@ -286,17 +335,16 @@ class _ScanViewState extends State<ScanView> {
     final ch = ((sb * h).floor() & ~1) - y0;
     if (cw < 16 || ch < 16) return null;
 
-    final out = Uint8List(cw * ch * 3 ~/ 2);
-    var o = 0;
-    for (var y = 0; y < ch; y++) {
-      final s = (y0 + y) * stride + x0;
-      out.setRange(o, o + cw, src, s);
-      o += cw;
-    }
+    // Check exposure on a small grid before allocating and copying the crop.
     var sum = 0, cnt = 0;
-    for (var i = 0; i < cw * ch; i += 17) {
-      sum += out[i];
-      cnt++;
+    final dx = (cw ~/ 48).clamp(1, cw);
+    final dy = (ch ~/ 48).clamp(1, ch);
+    for (var y = 0; y < ch; y += dy) {
+      final s = (y0 + y) * stride + x0;
+      for (var x = 0; x < cw; x += dx) {
+        sum += src[s + x];
+        cnt++;
+      }
     }
     final mean = sum / cnt;
     if (AppDb.instance.profile.on('autoLight') && !widget.torch) {
@@ -310,6 +358,13 @@ class _ScanViewState extends State<ScanView> {
       }
     }
     if (mean < (_boost ? 16 : 32)) return null;
+    final out = Uint8List(cw * ch * 3 ~/ 2);
+    var o = 0;
+    for (var y = 0; y < ch; y++) {
+      final s = (y0 + y) * stride + x0;
+      out.setRange(o, o + cw, src, s);
+      o += cw;
+    }
     // Compare natural readings with contrast-enhanced ones on alternate frames.
     if ((_boost || mean < 85) && ++_frame % 2 == 0) enhanceLuma(out, cw * ch);
 
@@ -331,62 +386,77 @@ class _ScanViewState extends State<ScanView> {
   }
 
   Future<void> _onFrame(CameraImage f) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = _clock.elapsedMilliseconds;
     final cam = _cam;
-    if (cam == null ||
-        _busy ||
-        !mounted ||
-        now < _pauseUntil ||
-        now - _lastMs < 145 ||
-        (widget.isPaused?.call() ?? false))
+    // Never queue stale frames behind ML Kit, a dialog or a database write.
+    if (cam == null || _busy || _preparing || !mounted) return;
+    if (widget.isPaused?.call() ?? false) {
+      _reads.clear();
       return;
+    }
+    if (!_reads.takeFrame(now)) return;
     _busy = true;
-    _lastMs = now;
     try {
       final img = _toInput(f);
       final plate = img == null
           ? null
           : await _scanner.read(img, enhanced: _boost, known: _known);
-      if (!mounted || cam != _cam || (widget.isPaused?.call() ?? false)) return;
-      if (now - _lastHit > 1300) _votes.clear();
-      if (plate == null || img == null) {
-        if (now - _lastHit > 1000 && _msg != 'Point at a plate')
-          setState(() => _msg = 'Point at a plate');
+      if (!mounted || cam != _cam || (widget.isPaused?.call() ?? false)) {
+        _reads.clear();
         return;
       }
-      _lastHit = now;
-      final win = _votes.add(
+      final finished = _clock.elapsedMilliseconds;
+      if (plate != null &&
+          _repeat.sameVehicle(plate) &&
+          _repeat.blocked(plate, finished, _repeatMs)) {
+        _reads.stationary(now);
+        return;
+      }
+      final decision = _reads.observe(
         plate,
-        known: _isSure(plate),
-        uncertain: (_scanner.confidence ?? 1) < .58,
+        started: now,
+        finished: finished,
+        known: _known.contains(plate),
+        confidence: _scanner.confidence,
+        unmodified: _scanner.unmodified,
       );
-      final label = AppDb.instance.profile.on('confidence')
-          ? '$plate · ${_votes.votes(plate)}/${_votes.frames.length}'
-          : plate;
-      if (_msg != label) setState(() => _msg = label);
-      if (win == null) return;
-      if (_lastKey != null &&
-          closeReading(_lastKey!, win) &&
-          now - _lastAccept < _repeatMs &&
-          (_lastKey == win || now - _lastAccept < 1200)) {
-        _lastAccept = now;
+      if (plate == null || img == null) {
+        if (finished - _lastHit > 1000 && _msg != 'Point at a plate') {
+          setState(() => _msg = 'Point at a plate');
+        }
         return;
       }
-      final alts = _votes.alternatives(win, _known);
-      final review =
-          _votes.split ||
-          (_scanner.confidence ?? 1) < .58 ||
-          (!_known.contains(win) && alts.isNotEmpty) ||
-          (_known.contains(win) && alts.any(_known.contains));
-      _votes.clear();
-      _idleSince = now;
-      _lastKey = win;
-      _lastAccept = now;
-      _pauseUntil = now + 300;
-      await widget.onPlate(win, alts, _crop(img), review);
-      _lastAccept = DateTime.now().millisecondsSinceEpoch;
-      if (mounted) await _loadKnown();
+      _lastHit = finished;
+      final votes = _reads.votes;
+      final shown = decision?.plate ?? plate;
+      final profile = AppDb.instance.profile;
+      final label = profile.on('confidence')
+          ? '$shown · ${votes.votes(shown)}/${votes.frames.length}'
+          : shown;
+      if (_msg != label) setState(() => _msg = label);
+      if (decision == null) return;
+      final win = decision.plate;
+      if (_repeat.blocked(win, finished, _repeatMs)) {
+        _reads.clear();
+        return;
+      }
+      final alts = votes.alternatives(win, _known);
+      _reads.clear();
+      _startIdle();
+      if (profile.on('confidence')) {
+        setState(() => _lastDecisionMs = decision.elapsedMs);
+      }
+      final saved = await widget.onPlate(
+        win,
+        alts,
+        profile.on('photo') && !profile.isJoin ? () => _crop(img) : null,
+        decision.review || alts.isNotEmpty,
+      );
+      if (!mounted || cam != _cam) return;
+      _repeat.remember(win, saved, _clock.elapsedMilliseconds);
+      if (saved != null) _known.add(saved);
     } catch (e) {
+      _reads.clear();
       if (mounted) setState(() => _msg = 'Scan error: $e');
     } finally {
       _busy = false;
@@ -395,7 +465,9 @@ class _ScanViewState extends State<ScanView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.sleepOn?.removeListener(_onSleepReq);
+    widget.reloadPlates?.removeListener(_loadKnown);
     _idle?.cancel();
     _cam?.dispose();
     _scanner.close();
@@ -478,7 +550,9 @@ class _ScanViewState extends State<ScanView> {
               color: Colors.black54,
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Text(
-                _msg,
+                _lastDecisionMs == null
+                    ? _msg
+                    : '$_msg · last ${_lastDecisionMs}ms',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Colors.white,

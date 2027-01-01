@@ -256,7 +256,7 @@ class _OptionsState extends State<OptionsEditor> {
         flag(
           'confidence',
           'Show reading agreement',
-          'See how many recent frames agreed.',
+          'Show matching frames and the time from the first readable frame to an OCR decision.',
         ),
         flag(
           'continuous',

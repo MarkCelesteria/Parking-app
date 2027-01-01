@@ -309,7 +309,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  static const _holdSec = 1; // camera pauses this long after a scan
+  static const _holdSec = 1; // guard after manual edits or canceled dialogs
 
   final _ctrl = TextEditingController();
   final _focus = FocusNode();
@@ -339,7 +339,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  List<Visit> _today = [];
+  TodaySummary _today = const TodaySummary();
+  final _reloadPlates = ValueNotifier<int>(0);
   bool _camOn = false;
   final _sleepTick = ValueNotifier<int>(0); // bump = camera goes idle
   bool _torch = false;
@@ -381,12 +382,17 @@ class _HomePageState extends State<HomePage> {
       SyncService.instance.stopAuto();
     }
     _focus.dispose();
+    _reloadPlates.dispose();
+    _sleepTick.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   void _onSync() {
-    if (mounted) _refresh();
+    if (mounted) {
+      _reloadPlates.value++;
+      _refresh();
+    }
   }
 
   Future<bool> _askJoin(String name) async {
@@ -468,7 +474,7 @@ class _HomePageState extends State<HomePage> {
   );
 
   Future<void> _refresh() async {
-    final list = await AppDb.instance.todayList();
+    final list = await AppDb.instance.todaySummary();
     if (mounted) setState(() => _today = list);
   }
 
@@ -572,59 +578,72 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// Called by the camera for every confirmed plate.
-  Future<void> _onPlate(
+  Future<String?> _onPlate(
     String plate,
     List<String> alts,
-    Uint8List? photo,
+    Future<Uint8List> Function()? photo,
     bool review,
   ) => _record(plate, alts, photo: photo, review: review);
 
-  Future<void> _record(
+  Future<String?> _record(
     String plate,
     List<String> alts, {
     bool manual = false,
-    Uint8List? photo,
+    Future<Uint8List> Function()? photo,
     bool review = false,
   }) async {
-    if (_scanning) return;
+    if (_scanning) return null;
     _scanning = true;
+    String? recorded;
+    final activeSlot = _p.slot;
     try {
       _focus.unfocus();
       final db = AppDb.instance;
       if (_p.isJoin) SyncService.instance.resetAuto();
-      final similar = manual ? <String>[] : await db.similarVehicles(plate);
-      final choices = <String>{plate, ...similar, ...alts};
-      if (!mounted) return;
+      final known = manual ? <String>{} : await db.savedReadings(plate, alts);
+      final choices = <String>{plate, ...known, ...alts};
+      if (!mounted || _p.slot != activeSlot) return null;
       if (!manual && (review || choices.length > 1 || _p.on('confirm'))) {
-        final known = await db.knownPlates();
-        if (!mounted) return;
         final choice = await reviewPlate(
           context,
           plate,
           choices.toList(),
           saved: known,
         );
-        if (choice == null || !mounted) return;
+        if (choice == null || !mounted || _p.slot != activeSlot) return null;
         plate = choice;
       }
-      final had = await db.hasVehicle(plate, exact: true);
       final out = await db.scan(plate, exact: true, section: _sec);
+      recorded = out.visit.plate;
+      if (!mounted || _p.slot != activeSlot) return recorded;
       if (manual) _ctrl.clear();
       if (out.isNew) {
         _newVisit.add(out.visit.id);
-        if (!had) _newVeh.add(out.visit.id);
-        if (photo != null) await db.storePhoto(out.visit.id, photo);
-        await db.audit('Recorded · $plate');
+        if (out.newVehicle) _newVeh.add(out.visit.id);
+        if (manual && out.newVehicle) _reloadPlates.value++;
       } else {
         _newVisit.remove(out.visit.id);
         _newVeh.remove(out.visit.id);
       }
-      if (!mounted) return;
       setState(() {
         _last = out;
         _alts = _editable ? (choices..remove(out.visit.plate)).toList() : [];
       });
       _feedback(out.visit);
+      if (out.isNew) {
+        await db.audit('Recorded · $plate');
+        if (photo != null && mounted && _p.slot == activeSlot) {
+          try {
+            final bytes = await photo();
+            if (mounted && _p.slot == activeSlot) {
+              await db.storePhoto(out.visit.id, bytes);
+            }
+          } catch (_) {
+            if (mounted) _toast('Plate recorded. Photo could not be saved.');
+          }
+        }
+      }
+      if (!mounted || _p.slot != activeSlot) return recorded;
       await _timeAsk(out);
       if (mounted && _p.on('parking') && !_p.isJoin)
         await handleParking(context, _p, out.visit);
@@ -633,8 +652,16 @@ class _HomePageState extends State<HomePage> {
       if (mounted) _toast('Could not complete scan · $e');
     } finally {
       _scanning = false;
-      _hold();
+      if (manual || recorded == null) {
+        _hold();
+      } else {
+        // RepeatGuard handles a stationary car. Don't block the next vehicle.
+        _holdUntil = DateTime.now().add(
+          Duration(milliseconds: _p.on('continuous') ? 70 : 180),
+        );
+      }
     }
+    return recorded;
   }
 
   Future<void> _pay(Visit v, {double? price}) async {
@@ -847,7 +874,7 @@ class _HomePageState extends State<HomePage> {
     await AppDb.instance.audit('Edited · ${v.plate} → ${cur.plate}');
     await _refresh();
     if (!mounted) return;
-    final fresh = _today.where((x) => x.id == cur.id);
+    final fresh = _today.recent.where((x) => x.id == cur.id);
     setState(
       () =>
           _last = ScanOutcome(fresh.isEmpty ? cur : fresh.first, isNew: false),
@@ -922,6 +949,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     if (!mounted) return;
+    _reloadPlates.value++;
     setState(() {
       if (_last?.visit.id == v.id) _last = null;
       if (_editing?.id == v.id) {
@@ -959,6 +987,7 @@ class _HomePageState extends State<HomePage> {
       }
       r = o.visit;
     }
+    if (mounted) _reloadPlates.value++;
     return r;
   }
 
@@ -1010,9 +1039,9 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final isHost = widget.mode == AppMode.host;
     final editing = _editing != null;
-    final paidCount = _today.where((v) => v.paid).length;
-    final unpaidCount = _today.length - paidCount;
-    final total = _today.fold<double>(0, (s, v) => s + v.amount);
+    final paidCount = _today.paid;
+    final unpaidCount = _today.count - paidCount;
+    final total = _today.amount;
 
     return Scaffold(
       appBar: AppBar(
@@ -1149,6 +1178,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                 if (_camOn)
                   ScanView(
+                    reloadPlates: _reloadPlates,
                     onPlate: _onPlate,
                     isPaused: _paused,
                     torch: _torch,
@@ -1201,13 +1231,11 @@ class _HomePageState extends State<HomePage> {
                     spacing: 16,
                     runSpacing: 6,
                     children: [
-                      Text('${tr("Today", "Ngayon")} · ${_today.length}'),
+                      Text('${tr("Today", "Ngayon")} · ${_today.count}'),
                       if (_p.simple) ...[
+                        Text('${tr("Cars", "Kotse")} · ${_today.cars}'),
                         Text(
-                          '${tr("Cars", "Kotse")} · ${_today.where((v) => v.vtype == "car").length}',
-                        ),
-                        Text(
-                          '${tr("Motorcycles", "Motor")} · ${_today.where((v) => v.vtype == "motorcycle").length}',
+                          '${tr("Motorcycles", "Motor")} · ${_today.motorcycles}',
                         ),
                       ] else ...[
                         Text('Paid $paidCount · Unpaid $unpaidCount'),
@@ -1244,7 +1272,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ],
                   ),
-                  for (final v in _today.take(10)) _tile(v),
+                  for (final v in _today.recent) _tile(v),
                 ],
               ],
             ),

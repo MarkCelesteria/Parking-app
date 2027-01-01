@@ -103,7 +103,22 @@ class Visit {
 class ScanOutcome {
   final Visit visit;
   final bool isNew; // true if this scan just created the record
-  const ScanOutcome(this.visit, {required this.isNew});
+  final bool newVehicle;
+  const ScanOutcome(this.visit, {required this.isNew, this.newVehicle = false});
+}
+
+class TodaySummary {
+  final List<Visit> recent;
+  final int count, cars, motorcycles, paid;
+  final double amount;
+  const TodaySummary({
+    this.recent = const [],
+    this.count = 0,
+    this.cars = 0,
+    this.motorcycles = 0,
+    this.paid = 0,
+    this.amount = 0,
+  });
 }
 
 class AppDb {
@@ -636,7 +651,7 @@ class AppDb {
           section: section,
         ),
       );
-      return ScanOutcome(nv, isNew: true);
+      return ScanOutcome(nv, isNew: true, newVehicle: vr.isEmpty);
     }
     return ScanOutcome(
       Visit(
@@ -655,6 +670,7 @@ class AppDb {
         section: section,
       ),
       isNew: true,
+      newVehicle: vr.isEmpty,
     );
   }
 
@@ -848,10 +864,12 @@ class AppDb {
     return r.isNotEmpty;
   }
 
-  /// Saved plates that look like [plate] (picker suggestions only).
-  Future<List<String>> similarVehicles(String plate) async {
-    final c = confusables(plate);
-    if (c.isEmpty) return [];
+  /// Use the unique plate index for the review instead of fetching the fleet.
+  Future<Set<String>> savedReadings(
+    String plate,
+    List<String> alternatives,
+  ) async {
+    final c = {plate, ...confusables(plate), ...alternatives}.toList();
     final d = await _database;
     final r = await d.query(
       'vehicles',
@@ -859,10 +877,10 @@ class AppDb {
       where: 'plate IN (${_qs(c.length)})',
       whereArgs: c,
     );
-    return [for (final x in r) x['plate'] as String];
+    return {for (final x in r) x['plate'] as String};
   }
 
-  /// Every saved plate (the scanner accepts these without waiting).
+  /// Initial profile snapshot used to rank plausible plate readings.
   Future<Set<String>> knownPlates() async {
     final d = await _database;
     final r = await d.query('vehicles', columns: ['plate']);
@@ -1361,7 +1379,7 @@ class AppDb {
     if (!_profile.isJoin) return;
     final d = await _database;
     final sp = await SharedPreferences.getInstance();
-    final fresh = sp.getStringList('new_veh') ?? const <String>[];
+    final fresh = (sp.getStringList('new_veh') ?? const <String>[]).toSet();
     final r = await d.rawQuery(
       'SELECT v.id, ve.plate, v.day FROM visits v '
       'JOIN vehicles ve ON ve.id = v.vehicle_id WHERE v.own = 1',
@@ -1945,12 +1963,35 @@ class AppDb {
     await d.delete('day_expenses', where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<List<Visit>> todayList() async {
+  /// Only transfer the ten visible rows across the database channel. The two
+  /// reads share a snapshot, so counters agree with the list during sync.
+  Future<TodaySummary> todaySummary() async {
     await refreshDeletable();
     final d = await _database;
-    final rows = await d.rawQuery('$_sel WHERE v.day = ? ORDER BY v.id DESC', [
-      today(),
-    ]);
-    return rows.map(Visit.fromMap).toList();
+    final day = today();
+    final batch = d.batch()
+      ..rawQuery(
+        '''SELECT COUNT(*) AS n,
+          COUNT(CASE WHEN COALESCE(ve.vtype,'car')='car' THEN 1 END) AS cars,
+          COUNT(CASE WHEN ve.vtype='motorcycle' THEN 1 END) AS motos,
+          COUNT(CASE WHEN v.paid_until > ? THEN 1 END) AS paid,
+          COALESCE(SUM(v.amount),0) AS amount
+          FROM visits v JOIN vehicles ve ON ve.id=v.vehicle_id WHERE v.day=?''',
+        [_now(), day],
+      )
+      ..rawQuery('$_sel WHERE v.day = ? ORDER BY v.id DESC LIMIT 10', [day]);
+    final results = await batch.commit();
+    final summary = (results.first as List).single as Map;
+    return TodaySummary(
+      count: summary['n'] as int,
+      cars: summary['cars'] as int,
+      motorcycles: summary['motos'] as int,
+      paid: summary['paid'] as int,
+      amount: (summary['amount'] as num).toDouble(),
+      recent: (results.last as List)
+          .cast<Map<String, Object?>>()
+          .map(Visit.fromMap)
+          .toList(),
+    );
   }
 }

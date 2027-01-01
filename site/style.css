@@ -45,6 +45,10 @@ p,.option li{color:var(--muted)}
 .trust svg,.verify-link svg{height:17px;width:17px}
 .trust svg{color:#13755d;stroke-width:3}
 .verify-link{margin-top:11px}
+.package-link{display:inline-block;margin-top:10px;font-size:14px}
+.package-link[hidden]{display:none}
+#packages li{margin:8px 0}
+#packages li a{display:inline-block;padding:6px 0}
 .scene{isolation:isolate;position:relative;overflow:hidden;background:radial-gradient(ellipse at 73% 23%,#495aca,#273779 80%);border-radius:32px;display:grid;justify-items:center;padding:29px 12px 20px;gap:19px}
 .lot{position:absolute;inset:-25% -30%;background:repeating-linear-gradient(0deg,transparent 0 127px,#ffffff33 127px 130px);z-index:-1;transform:rotate(-17deg);display:grid;align-content:center;justify-items:center}
 .lot:before,.lot:after{position:absolute;content:"";width:149px;height:76px;background:#ffffff14;border-radius:25px;top:22%;left:14%;border:2px solid #ffffff25;box-shadow:inset -20px 0 #ffffff09,inset 30px 0 #ffffff12}

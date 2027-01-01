@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
-const installedVersion = '2.1.0';
+const installedVersion = '2.1.1';
 const repository = 'MarkCelesteria/Parking-app';
 const latestEndpoint =
     'https://api.github.com/repos/$repository/releases/latest';
@@ -33,6 +33,7 @@ class UpdateFile {
   static UpdateFile? parse(
     Map<String, dynamic> release, {
     required bool windows,
+    String? androidAbi,
     String current = installedVersion,
   }) {
     if (release['draft'] != false || release['prerelease'] != false)
@@ -41,14 +42,18 @@ class UpdateFile {
     if (!tag.startsWith('v')) throw const FormatException('Unknown version');
     final version = tag.substring(1);
     if (!newerVersion(version, current)) return null;
-    final name = windows ? 'ParkIT-Windows.zip' : 'ParkIT-$version.apk';
+    final assets = release['assets'] as List;
+    var name = windows ? 'ParkIT-Windows.zip' : 'ParkIT-$version.apk';
+    if (!windows &&
+        const {'arm64-v8a', 'armeabi-v7a', 'x86_64'}.contains(androidAbi)) {
+      final smaller = 'ParkIT-$version-$androidAbi.apk';
+      if (assets.any((a) => a['name'] == smaller)) name = smaller;
+    }
     final url = Uri.https(
       'github.com',
       '/$repository/releases/download/$tag/$name',
     );
-    final matching = (release['assets'] as List).where(
-      (a) => a['name'] == name,
-    );
+    final matching = assets.where((a) => a['name'] == name);
     if (matching.length != 1) throw const FormatException('Missing update');
     final file = matching.single;
     final size = file['size'];
@@ -86,6 +91,7 @@ HttpClient _client() => HttpClient()
 
 Future<UpdateFile?> latestUpdate({
   required bool windows,
+  String? androidAbi,
   String current = installedVersion,
 }) async {
   final client = _client();
@@ -107,6 +113,7 @@ Future<UpdateFile?> latestUpdate({
     return UpdateFile.parse(
       jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>,
       windows: windows,
+      androidAbi: androidAbi,
       current: current,
     );
   } finally {

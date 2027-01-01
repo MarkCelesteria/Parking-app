@@ -1,5 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' show Rect;
+import 'dart:typed_data';
+import 'dart:ui' show Rect, Size;
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
@@ -7,6 +8,30 @@ import 'plate.dart';
 
 class PlateScanner {
   final _rec = TextRecognizer(script: TextRecognitionScript.latin);
+  bool unmodified = false;
+
+  /// Pay the cost of loading the bundled model while the camera opens.
+  /// This blank NV21 buffer never goes through plate scoring or recording.
+  Future<void> prepare() async {
+    const width = 96, height = 48;
+    final bytes = Uint8List(width * height * 3 ~/ 2);
+    bytes.fillRange(0, bytes.length, 128);
+    try {
+      await _rec.processImage(
+        InputImage.fromBytes(
+          bytes: bytes,
+          metadata: InputImageMetadata(
+            size: const Size(96, 48),
+            rotation: InputImageRotation.rotation0deg,
+            format: InputImageFormat.nv21,
+            bytesPerRow: width,
+          ),
+        ),
+      );
+    } catch (_) {
+      // A real camera frame can retry an unsuccessful warm-up.
+    }
+  }
 
   /// image -> plate text (null if none). [roi] = box as fractions (0..1)
   /// of the upright image; text outside it is ignored.
@@ -18,6 +43,7 @@ class PlateScanner {
     Set<String> known = const {},
   }) async {
     confidence = null;
+    unmodified = false;
     Rect? area;
     final m = img.metadata;
     if (roi != null && m != null) {
@@ -131,13 +157,16 @@ class PlateScanner {
         result = p;
         best = score;
         confidence = quality;
+        unmodified = fixes == 0;
       }
     }
 
-    for (final a in lines.take(12)) {
-      final first = clean(a);
+    final cleaned = {for (final line in lines.take(12)) line: clean(line)};
+    for (final a in cleaned.keys) {
+      final first = cleaned[a]!;
+      if (first.isEmpty) continue;
       rank(first, a);
-      for (final b in lines.take(12)) {
+      for (final b in cleaned.keys) {
         if (identical(a, b)) continue;
         final ra = a.boundingBox, rb = b.boundingBox;
         final h = math.max(ra.height, rb.height);
@@ -151,8 +180,8 @@ class PlateScanner {
             rb.center.dy - ra.center.dy < h * 2.6 &&
             (ra.center.dx - rb.center.dx).abs() < h * 1.7;
         if (inline || stacked) {
-          final second = clean(b);
-          if (first.isNotEmpty && second.isNotEmpty) rank(first + second, a, b);
+          final second = cleaned[b]!;
+          if (second.isNotEmpty) rank(first + second, a, b);
         }
       }
     }

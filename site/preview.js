@@ -20,7 +20,27 @@ for (const target of [$('#digit'), $('#fix')]) {
 }
 function showChecksums() {
   if (location.hash === '#verify') $('#verify').open = true;
+  if (location.hash === '#packages') $('#packages').open = true;
 }
+$('.package-link').addEventListener('click', () => { $('#packages').open = true; });
 $('.verify-link').addEventListener('click', () => { $('#verify').open = true; });
 window.addEventListener('hashchange', showChecksums);
 showChecksums();
+
+// Select only a verified link generated at build time. Processor information
+// stays in this browser. Missing or ambiguous hints keep the universal APK.
+async function chooseAndroidPackage() {
+  const device = navigator.userAgentData;
+  if (device?.platform !== 'Android' || !device.getHighEntropyValues) return;
+  const {architecture, bitness} = await device.getHighEntropyValues(['architecture', 'bitness']);
+  const abi = new Map([
+    ['arm-64', 'arm64-v8a'], ['arm-32', 'armeabi-v7a'], ['x86-64', 'x86_64']
+  ]).get(architecture + '-' + bitness);
+  if (!abi) return;
+  const option = document.querySelector('[data-abi="' + abi + '"]');
+  if (!option) return;
+  $('.get.primary').href = $('#install-link').href = option.href;
+  $('.get.primary small').textContent = 'APK · ' + option.dataset.size;
+  $('#install-link span').textContent = 'Download APK · ' + option.dataset.size;
+}
+chooseAndroidPackage().catch(() => {});

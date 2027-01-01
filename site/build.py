@@ -56,10 +56,7 @@ def asset(release, name):
     return target, url, f"{entry['size']/1e6:.1f} MB", digest.hexdigest()
 
 
-def build():
-    release = latest()
-    tag = release["tag_name"]
-    apk, android_url, android_size, android_hash = asset(release, f"ParkIT-{tag[1:]}.apk")
+def verify_apk(apk):
     sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
     tool = "apksigner.bat" if os.name == "nt" else "apksigner"
     tools = sdk / "build-tools"
@@ -75,6 +72,24 @@ def build():
     if [x.lower() for x in fingerprints] != [SIGNER]:
         print([line for line in certs.splitlines() if "SHA-256" in line])
         raise ValueError("Unexpected Android signing certificate")
+
+
+def build():
+    release = latest()
+    tag = release["tag_name"]
+    apk, android_url, android_size, android_hash = asset(release, f"ParkIT-{tag[1:]}.apk")
+    verify_apk(apk)
+    options, hashes = [], []
+    for abi, label in [("arm64-v8a", "ARM 64-bit"), ("armeabi-v7a", "ARM 32-bit"),
+                       ("x86_64", "Intel / AMD 64-bit")]:
+        name = f"ParkIT-{tag[1:]}-{abi}.apk"
+        if not any(entry["name"] == name for entry in release["assets"]):
+            continue
+        apk, url, size, digest = asset(release, name)
+        verify_apk(apk)
+        options.append(f'<li><a data-abi="{abi}" data-size="{size}" href="{html.escape(url)}">'
+                       f'{label} · {size}</a></li>')
+        hashes.append(f'<label>{label} · SHA-256</label><code>{digest}</code>')
     values = dict(TAG=tag, RELEASE=f"{BASE}/tag/{tag}", DATE=release["published_at"][:10],
                   ANDROID=android_url, APK_SIZE=android_size,
                   APK_HASH=android_hash, SIGNER=SIGNER)
@@ -82,6 +97,11 @@ def build():
     source = ROOT / "site"
     template = (source / "index.html").read_text(encoding="utf8")
     result = re.sub(r"{{([A-Z_]+)}}", lambda m: html.escape(values[m.group(1)]), template)
+    result = result.replace("<!-- packages -->", "".join(options))
+    result = result.replace("<!-- hashes -->", "".join(hashes))
+    if options:
+        result = result.replace('id="packages" hidden', 'id="packages"')
+        result = result.replace('class="package-link" hidden', 'class="package-link"')
     (OUT / "index.html").write_text(result, encoding="utf8")
     for f in ("style.css", "preview.js"):
         shutil.copyfile(source / f, OUT / f)

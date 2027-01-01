@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
             try {
                 when(call.method) {
                     "updateDirectory" -> result.success(updates.directory())
+                    "cleanInstalledUpdate" -> background(result) { updates.cleanInstalledUpdate() }
                     "canInstallUpdate" -> result.success(updates.canInstall())
                     "allowUpdate" -> { updates.requestPermission(); result.success(null) }
                     "installUpdate" -> updates.install(call.arguments as String, result)

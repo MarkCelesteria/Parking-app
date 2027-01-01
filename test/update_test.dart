@@ -27,6 +27,31 @@ Map<String, dynamic> feed({
 };
 
 void main() {
+  test('choose a verified matching Android APK or fall back to universal', () {
+    const universal = 'ParkIT-2.10.0.apk';
+    final data = feed();
+    String? selected(String abi) => UpdateFile.parse(
+      data,
+      windows: false,
+      androidAbi: abi,
+    )?.url.pathSegments.last;
+    for (final abi in ['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
+      expect(selected(abi), universal);
+      final file = 'ParkIT-2.10.0-$abi.apk';
+      (data['assets'] as List).addAll(feed(name: file)['assets'] as List);
+      expect(selected(abi), file);
+    }
+    expect(selected('unknown'), universal);
+    expect(
+      UpdateFile.parse(data, windows: false)?.url.pathSegments.last,
+      universal,
+    );
+    final mobile = (data['assets'] as List)[1];
+    mobile['digest'] = 'bad';
+    expect(() => selected('arm64-v8a'), throwsFormatException);
+    expect(selected('x86_64'), 'ParkIT-2.10.0-x86_64.apk');
+  });
+
   test('App version matches pubspec and compares numerically', () {
     expect(
       File('pubspec.yaml').readAsStringSync(),

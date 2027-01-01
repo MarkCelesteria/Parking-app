@@ -4,6 +4,8 @@ ParkIT is free to use. Choose a profile, record a vehicle, and keep that parking
 
 [Download ParkIT for Android](https://markcelesteria.github.io/Parking-app/) · [All releases and Windows tester](https://github.com/MarkCelesteria/Parking-app/releases/latest)
 
+Use **Download for Android** on the phone where you will install ParkIT. When the browser reports a supported processor, the page offers a smaller APK. Otherwise it offers the universal version. Both include offline plate recognition and the same features. If you download on a laptop for a phone, choose **Universal**.
+
 ## Record your first vehicle
 
 1. Open **Host**, choose **New profile**, give it a name and tap **Save**. Leave **Vehicle log only** on to keep things simple.
@@ -26,7 +28,9 @@ Open the gear on the first screen to change display size, theme, and English or 
 
 Use the pencil beside a profile, expand **Optional features**, and save your choices.
 
-* **Scanner** offers enhanced contrast and resolution, two-line plate reading, confirmation on every scan, zoom, light, continuous scanning and voice feedback. The agreement count measures recent frames. Check important plates visually, particularly 1/7 and M/N/H/W.
+* **Scanner** offers enhanced contrast and resolution, two-line plate reading, confirmation on every scan, zoom, light and voice feedback. Enable **Continuous scanning** to keep the camera awake between vehicles. Check important plates visually, particularly 1/7 and M/N/H/W.
+* Under **Scanner**, turn on **Show reading agreement** to see how many frames agree and how long the last decision took. For example, `last 780ms` means 0.78 seconds from the first readable frame to a result or a request to check the plate. Opening the camera, aiming, reviewing a choice and saving the record take additional time.
+* To save battery, leave **Continuous scanning** off. The camera sleeps after about 30 seconds of inactivity. Tap the preview to wake it. In either mode, ParkIT checks less often when the lane is empty or a recorded vehicle stays in view, and releases the camera when you leave the app.
 * **Join settings** controls helper approvals, number of active phones, changes to payments, edits, deletion, list visibility and automatic sync. Update both phones. Sync pending work before changing a policy. A helper can retain previously shared records while disconnected. Hiding a list does not erase cached data. End sync on the helper to remove its copy.
 * **Parking spaces** adds a Host map, reservations, overstay indicators and entry or exit handling. Enter sections such as `A:20, B:12, Motor:8`. Space assignments are local to one Host.
 * Turn off **Vehicle log only** to configure rates. **Checkout and receipts** adds payment methods, discounts, change, QR display, receipts, and cash shifts. Verify transfers in your payment app. A receipt records a transaction and does not process it.
@@ -42,6 +46,7 @@ If you have 2.0 or earlier, install 2.1 or later manually once. Keep the origina
 
 * Tap the gear on the opening screen, then **Check for updates**. Check manually at any time or switch off **Automatic update checks**.
 * When a new version is available, review its notes and size, then tap **Download**. ParkIT checks the file size and SHA-256 digest. Android also checks the package name, version and signing certificate before opening the system installer.
+* From 2.1.1 onward, ParkIT chooses a smaller update for your phone when available and clears its private installer cache after installation. Files you download yourself in a browser stay in your Downloads folder.
 * Android may ask you to allow ParkIT as an installation source. Return to ParkIT and tap **Install update**, then confirm in Android. Keep Play Protect enabled. Stop if your device identifies a harmful app.
 * On Windows, choose **Show new version** once the download finishes. Close the old copy and use the new ParkIT.exe in the new Downloads folder. Your profiles are stored separately in your Windows user account.
 
@@ -54,5 +59,5 @@ For Android, configure the local signing key in `android/key.properties` or poin
 ## Publish a release
 
 1. Increase the version name in both `pubspec.yaml` and `lib/update_feed.dart`, increment the Android build number and run the tests. Build both packages using the original Android signing key.
-2. Create a draft GitHub release tagged `vX.Y.Z`. Upload `ParkIT-X.Y.Z.apk` and `ParkIT-Windows.zip` before publishing as the latest stable release. Both downloads require GitHub SHA-256 digests.
-3. [GitHub Actions](https://github.com/MarkCelesteria/Parking-app/actions/workflows/pages.yml) publishes the Android site after checking the APK digest and signing certificate. It also runs for site changes on main or a manual dispatch. Only generated files in `build/pages` are deployed. The Windows tester remains on GitHub Releases.
+2. Create a draft GitHub release tagged `vX.Y.Z`. Include the universal `ParkIT-X.Y.Z.apk` for older updaters, the three smaller `ParkIT-X.Y.Z-<abi>.apk` packages (`arm64-v8a`, `armeabi-v7a`, `x86_64`) and `ParkIT-Windows.zip`. Verify all GitHub SHA-256 digests and the same Android version code across APKs before publishing as the latest stable release.
+3. [GitHub Actions](https://github.com/MarkCelesteria/Parking-app/actions/workflows/pages.yml) publishes the Android site after checking each APK digest and signing certificate. It also runs for site changes on main or a manual dispatch. Only generated files in `build/pages` are deployed. The Windows tester remains on GitHub Releases.

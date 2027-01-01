@@ -23,6 +23,23 @@ internal class UpdateInstaller(private val activity: Activity) {
         return folder.absolutePath
     }
 
+    // Only touch the app's private installer cache. Keep a newer APK ready
+    // for retry if the user dismissed Android's installer.
+    @Suppress("DEPRECATION")
+    fun cleanInstalledUpdate() {
+        val apk = File(folder, "ParkIT.apk")
+        val part = File(folder, "ParkIT.apk.part")
+        if (part.exists() && System.currentTimeMillis() - part.lastModified() > 86_400_000L) {
+            part.delete()
+        }
+        if (!apk.isFile) return
+        val cached = pm.getPackageArchiveInfo(apk.absolutePath, 0) ?: return
+        if (cached.packageName == activity.packageName &&
+            code(cached) <= code(pm.getPackageInfo(activity.packageName, 0))) {
+            apk.delete()
+        }
+    }
+
     fun canInstall() = Build.VERSION.SDK_INT < 26 || pm.canRequestPackageInstalls()
 
     fun requestPermission() {

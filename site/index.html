@@ -37,6 +37,7 @@
       </div>
       <div class="trust"><svg><use href="#check"/></svg>Free to use <b>·</b> No account <b>·</b> No activation code</div>
       <a class="verify-link" href="#verify"><svg><use href="#lock"/></svg>Verify your download</a>
+      <a class="package-link" hidden href="#packages">Other Android downloads</a>
     </div>
     <div class="scene">
       <div class="lot" aria-hidden="true"><div class="lane"></div><b>01</b><b>02</b><b>03</b><b>04</b></div>
@@ -96,7 +97,7 @@
       <ol><li>Download the signed APK from this page. Open it when the download finishes.</li>
       <li>Android may ask whether this source may install apps. Check that the file is from this project's GitHub release. Keep Play Protect on.</li>
       <li>Confirm <strong>Install</strong> or <strong>Update</strong>. Keep your existing copy installed to preserve records. Allow camera access when you want to scan.</li></ol>
-      <a href="{{ANDROID}}">Download APK · {{APK_SIZE}} <svg><use href="#arrow"/></svg></a></article>
+      <a id="install-link" href="{{ANDROID}}"><span>Download APK · {{APK_SIZE}}</span> <svg><use href="#arrow"/></svg></a></article>
       <article><h3><svg><use href="#check"/></svg>Get future updates</h3>
       <ol><li>Install version 2.1 or later once. Open <strong>Settings → Check for updates</strong> to check GitHub or turn daily checks on or off.</li>
       <li>See what's changed and tap <strong>Download</strong> when ready. ParkIT checks the file before offering installation.</li>
@@ -111,9 +112,14 @@
       <details><summary>How do I get the next version?</summary><p>Starting with 2.1, ParkIT checks GitHub when opened, up to once a day. Open <strong>Settings → Check for updates</strong> to check manually or change this setting. Older copies need a manual download first.</p></details>
       <details><summary>Why is there an Android warning?</summary><p>This APK is distributed directly through GitHub, outside Google Play. Android may ask about the source or offer to scan the file. The APK is signed, but that does not mean Google has reviewed it. If your device flags a harmful app, stop and investigate. <a href="https://support.google.com/googleplay/answer/2812853">About Play Protect ↗</a></p></details>
       <details><summary>Where do vehicle records go?</summary><p>Parking records stay on the device unless you share them through sync, exports or backups. Approved helper phones receive a copy. A hidden list can still be stored on a helper. Update checks contact GitHub without sending your plates or profiles.</p></details>
+      <details id="packages" hidden><summary>Which Android download should I choose?</summary>
+        <p>Use the main download button. If your browser identifies your Android processor, the button offers a smaller APK with all the same features. If you're unsure or installing on another device, choose Universal.</p>
+        <ul><li><a href="{{ANDROID}}">Universal · {{APK_SIZE}}</a></li><!-- packages --></ul>
+      </details>
       <details id="verify"><summary>How do I verify the APK?</summary>
         <p>ParkIT {{TAG}} · Released {{DATE}}. The publishing workflow compares the APK with GitHub's SHA-256 digest and checks the APK signing certificate. Compare with <a href="{{RELEASE}}">GitHub Releases</a> before installing.</p>
-        <label>Android APK · SHA-256</label><code>{{APK_HASH}}</code>
+        <label>Universal APK · SHA-256</label><code>{{APK_HASH}}</code>
+        <!-- hashes -->
         <label>Android signing certificate · SHA-256</label><code>{{SIGNER}}</code>
         <p>Compare the SHA-256 hash of your downloaded file with the APK value above. If the values differ, do not install the file. The certificate fingerprint identifies the signing key and stays the same across updates.</p>
       </details>

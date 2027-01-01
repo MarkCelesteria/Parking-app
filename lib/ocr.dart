@@ -2,6 +2,119 @@ import 'dart:typed_data';
 
 import 'plate.dart';
 
+/// Monotonic milliseconds, starting at capture of the first plausible frame.
+/// A slow recognizer may trigger a review, never a single-frame auto-save.
+class LiveReads {
+  final votes = PlateVotes();
+  int? _firstStart, _lastFinish, _lastStart, _idleFrom;
+  bool _strong = true, _uncertain = false;
+  static final _tricky = RegExp('[17MNHW]');
+
+  // While searching, avoid running ML Kit at the full preview frame rate.
+  // Once a candidate is in view, sample the next fresh frame sooner.
+  bool takeFrame(int now) {
+    final last = _lastStart;
+    final idle = now - (_idleFrom ?? now);
+    final interval = votes.frames.isNotEmpty
+        ? 65
+        : idle >= 1500
+        ? 300
+        : 100;
+    if (last != null && now - last < interval) return false;
+    _lastStart = now;
+    return true;
+  }
+
+  void clear() {
+    votes.clear();
+    _firstStart = _lastFinish = _lastStart = _idleFrom = null;
+    _strong = true;
+    _uncertain = false;
+  }
+
+  void stationary(int now) {
+    clear();
+    _lastStart = now;
+    _idleFrom = now - 1500;
+  }
+
+  ({String plate, bool review, int elapsedMs})? observe(
+    String? plate, {
+    required int started,
+    required int finished,
+    required bool known,
+    required bool unmodified,
+    double? confidence,
+  }) {
+    // Compare the gap between frames, excluding time spent in ML Kit.
+    if ((_lastFinish != null && started - _lastFinish! > 900) ||
+        (plate != null &&
+            votes.frames.isNotEmpty &&
+            !closeReading(votes.frames.first, plate))) {
+      clear();
+    }
+    _lastStart = started;
+    if (plate == null) {
+      _idleFrom ??= started;
+      return null;
+    }
+    _idleFrom = null;
+    _firstStart ??= started;
+    _lastFinish = finished;
+    final elapsed = finished - _firstStart!;
+    _strong &= unmodified && (confidence ?? 0) >= .90;
+    _uncertain |= confidence != null && confidence < .58;
+    var winner = votes.add(plate, known: known, uncertain: _uncertain);
+    final n = votes.votes(plate);
+    final split = votes.split;
+    if (winner == null &&
+        !split &&
+        _strong &&
+        n >= (_tricky.hasMatch(plate) ? 3 : 2)) {
+      winner = plate;
+    }
+    var review = split || _uncertain;
+    // Two agreeing frames are enough to ASK on a slow device. If frames
+    // disagree, include all plausible readings and let the operator choose.
+    if (winner == null &&
+        (elapsed >= 1000 || (split && votes.frames.length >= 4))) {
+      for (final candidate in votes.frames) {
+        if (votes.votes(candidate) >= 2 &&
+            (winner == null || votes.votes(candidate) > votes.votes(winner))) {
+          winner = candidate;
+        }
+      }
+      review = true;
+    }
+    if (winner == null) return null;
+    return (plate: winner, review: review, elapsedMs: elapsed);
+  }
+}
+
+/// Repeated frames of the same vehicle extend its cooldown. A different
+/// look-alike must be able to progress to review instead of being locked out.
+class RepeatGuard {
+  String? _read, _saved;
+  int _lastSeen = 0;
+  bool sameVehicle(String plate) => plate == _read || plate == _saved;
+
+  bool blocked(String plate, int now, int repeatMs) {
+    final age = now - _lastSeen;
+    if (_read == null || age >= repeatMs) return false;
+    if (sameVehicle(plate)) {
+      _lastSeen = now;
+      return true;
+    }
+    return age < 500 && closeReading(_read!, plate);
+  }
+
+  void remember(String read, String? saved, int now) {
+    _read = read;
+    _saved = saved;
+    _lastSeen = now;
+  }
+}
+
 /// Percentile stretch on the luminance plane only. Preserve chroma for ML Kit.
 void enhanceLuma(Uint8List yuv, int pixels) {
   final hist = List<int>.filled(256, 0);
