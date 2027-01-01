@@ -1,0 +1,14 @@
+name: ParkIT release published
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+
+# A release runs under a tag. Only the default branch can deploy Pages.
+# This signal never checks out tag code or passes artifacts to the deploy job.
+permissions: {}
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Check the latest stable ParkIT release on the default branch."

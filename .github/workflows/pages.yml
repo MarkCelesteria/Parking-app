@@ -6,8 +6,11 @@ on:
       - "site/**"
       - ".github/workflows/pages.yml"
       - "android/app/src/main/res/mipmap-xxxhdpi/parkit_logo.png"
-  release:
-    types: [published, edited, released]
+  # Deploy from the protected default branch, even when a tag was released.
+  # We always fetch the latest public release independently of the trigger.
+  workflow_run:
+    workflows: ["ParkIT release published"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -24,7 +28,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Verify the latest stable downloads and build the site
+      - name: Verify the latest stable APK and build the site
         run: python3 site/build.py
         env:
           GH_TOKEN: ${{ github.token }}
