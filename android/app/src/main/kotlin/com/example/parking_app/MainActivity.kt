@@ -21,9 +21,14 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        val updates = UpdateInstaller(this)
         MethodChannel(engine.dartExecutor.binaryMessenger,"com.parkit/device").setMethodCallHandler { call, result ->
             try {
                 when(call.method) {
+                    "updateDirectory" -> result.success(updates.directory())
+                    "canInstallUpdate" -> result.success(updates.canInstall())
+                    "allowUpdate" -> { updates.requestPermission(); result.success(null) }
+                    "installUpdate" -> updates.install(call.arguments as String, result)
                     "authenticate" -> {
                         if (pending != null) result.success(false)
                         else if (Build.VERSION.SDK_INT >= 29) {

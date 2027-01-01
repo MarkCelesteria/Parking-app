@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'settings.dart';
+import 'app_updates.dart';
 import 'operations.dart';
 import 'plate_review.dart';
 import 'practice.dart';
@@ -46,6 +47,9 @@ Future<void> main() async {
   }
   final backupError = await BackupService.daily();
   runApp(const ParkingApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(Updates.onOpen());
+  });
   if (backupError != null)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _messenger.currentState?.showSnackBar(
@@ -277,6 +281,7 @@ class ModePage extends StatelessWidget {
                       const JoinPage(onOpen: openJoinHome),
                     ),
                   const SizedBox(height: 24),
+                  const UpdateLink(home: true),
                   TextButton(
                     onPressed: () => Navigator.push(
                       context,

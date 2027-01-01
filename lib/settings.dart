@@ -9,6 +9,7 @@ import 'package:image/image.dart' as im;
 import 'dart:convert';
 
 import 'ui_scale.dart';
+import 'app_updates.dart';
 
 String tr(String english, String filipino) =>
     DevicePrefs.filipino ? filipino : english;
@@ -66,6 +67,7 @@ class _GeneralState extends State<GeneralSettings> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        const UpdateLink(),
         Text(
           tr('Appearance', 'Hitsura'),
           style: Theme.of(context).textTheme.titleMedium,

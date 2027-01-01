@@ -77,7 +77,14 @@ class PrivacyPage extends StatelessWidget {
       ],
     ),
     (
-      '7. Your responsibility as the operator',
+      '7. Updates from GitHub',
+      [
+        'ParkIT checks the public GitHub release when you open the app, up to once a day. Switch this off in General settings under Check for updates. GitHub receives network information such as your IP address. No profiles, plates, photos or payment records are sent.',
+        'Downloads start only when you choose. Android asks for permission before installing an update.',
+      ],
+    ),
+    (
+      '8. Your responsibility as the operator',
       [
         'You decide what is recorded and why. Use the records only for '
             'running the parking area, and show them only to people who need '

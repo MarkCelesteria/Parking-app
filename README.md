@@ -2,7 +2,7 @@
 
 ParkIT is free to use. Choose a profile, record a vehicle, and keep that parking area's data separate. No activation code, subscription to the app, or online account is required.
 
-[Download ParkIT](https://github.com/MarkCelesteria/Parking-app/releases/latest)
+[Download ParkIT for Android](https://markcelesteria.github.io/Parking-app/) · [All releases and Windows tester](https://github.com/MarkCelesteria/Parking-app/releases/latest)
 
 ## Record your first vehicle
 
@@ -38,8 +38,21 @@ Shift counts cover cash recorded through that Host's checkout. Count helper coll
 
 Before updating, open **Host** and tap the backup icon. Store the file somewhere private. Install the new APK over the existing version and keep the old app installed until the backup is safe. A backup can contain plates, financial records and any optional plate images. Keep exported reports and older backups private.
 
+If you have 2.0 or earlier, install 2.1 or later manually once. Keep the original app installed. When you open ParkIT, it checks GitHub for a stable release up to once a day. Offline use continues if GitHub is unavailable. The request includes no parking records. GitHub receives normal connection information, including your IP address.
+
+* Tap the gear on the opening screen, then **Check for updates**. Check manually at any time or switch off **Automatic update checks**.
+* When a new version is available, review its notes and size, then tap **Download**. ParkIT checks the file size and SHA-256 digest. Android also checks the package name, version and signing certificate before opening the system installer.
+* Android may ask you to allow ParkIT as an installation source. Return to ParkIT and tap **Install update**, then confirm in Android. Keep Play Protect enabled. Stop if your device identifies a harmful app.
+* On Windows, choose **Show new version** once the download finishes. Close the old copy and use the new ParkIT.exe in the new Downloads folder. Your profiles are stored separately in your Windows user account.
+
 ## Build and test
 
 Use Flutter 3.47.6 with Dart 3.13.5 or a compatible installation. Run `flutter pub get` and `flutter test`. Use `flutter run -d windows` with the Visual Studio C++ desktop workload, or run `build-laptop.ps1` with a 64-bit MinGW compiler for the portable tester.
 
 For Android, configure the local signing key in `android/key.properties` or point the `PARKIT_KEY_PROPERTIES` environment variable to an external properties file. Keep signing files private. Run `build.ps1` for the release APK.
+
+## Publish a release
+
+1. Increase the version name in both `pubspec.yaml` and `lib/update_feed.dart`, increment the Android build number and run the tests. Build both packages using the original Android signing key.
+2. Create a draft GitHub release tagged `vX.Y.Z`. Upload `ParkIT-X.Y.Z.apk` and `ParkIT-Windows.zip` before publishing as the latest stable release. Both downloads require GitHub SHA-256 digests.
+3. [GitHub Actions](https://github.com/MarkCelesteria/Parking-app/actions/workflows/pages.yml) publishes the Android site after checking the APK digest and signing certificate. It also runs for site changes on main or a manual dispatch. Only generated files in `build/pages` are deployed. The Windows tester remains on GitHub Releases.
