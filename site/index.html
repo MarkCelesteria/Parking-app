@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f8f9fd">
-<meta name="description" content="Download ParkIT for Android or try the Windows tester. Log cars and motorcycles offline, correct plate readings and manage parking by profile.">
+<meta name="description" content="Download ParkIT for Android. Log cars and motorcycles offline, correct plate readings and manage parking by profile.">
 <title>ParkIT — Free parking log and plate scanner</title>
 <link rel="icon" href="parkit.png">
 <link rel="stylesheet" href="style.css">
@@ -16,7 +16,6 @@
 <symbol id="motor" viewBox="0 0 24 24"><circle cx="5" cy="16" r="4"/><circle cx="19" cy="16" r="4"/><path d="M5 16l4-7h7l3 7M14 5h2l1 4-6 7H5M7 7h3"/></symbol>
 <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
 <symbol id="android" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 18a11 11 0 0 1 22 0z"/><path d="m5 5 3 4m11-4-3 4"/><path d="M7 14h.1M17 14h.1" stroke="#3f51b5" stroke-width="2.2"/></symbol>
-<symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m2 5 8-1v7H2zm10-1.3L22 2v9H12zM2 13h8v7l-8-1zm10 0h10v9l-10-1.7z"/></symbol>
 <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 6"/></symbol>
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
 <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
@@ -34,7 +33,7 @@
       <p>Keep track of cars and motorcycles with an Android phone. Read plates, correct a digit and find a visit in your parking log, even offline.</p>
       <div class="buttons">
         <a class="get primary" href="{{ANDROID}}"><svg><use href="#android"/></svg><span>Download for Android<small>APK · {{APK_SIZE}}</small></span><svg><use href="#down"/></svg></a>
-        <a class="get secondary" href="{{WINDOWS}}"><svg><use href="#windows"/></svg><span>Try on Windows<small>ZIP · {{ZIP_SIZE}}</small></span><svg><use href="#down"/></svg></a>
+        <a class="guide" href="#setup">Installation guide <svg><use href="#arrow"/></svg></a>
       </div>
       <div class="trust"><svg><use href="#check"/></svg>Free to use <b>·</b> No account <b>·</b> No activation code</div>
       <a class="verify-link" href="#verify"><svg><use href="#lock"/></svg>Verify your download</a>
@@ -98,11 +97,11 @@
       <li>Android may ask whether this source may install apps. Check that the file is from this project's GitHub release. Keep Play Protect on.</li>
       <li>Confirm <strong>Install</strong> or <strong>Update</strong>. Keep your existing copy installed to preserve records. Allow camera access when you want to scan.</li></ol>
       <a href="{{ANDROID}}">Download APK · {{APK_SIZE}} <svg><use href="#arrow"/></svg></a></article>
-      <article><h3><svg><use href="#windows"/></svg>Windows tester</h3>
-      <ol><li>Download the ZIP on a Windows 10 or 11 laptop. Right-click it and choose <strong>Extract All</strong>.</li>
-      <li>Open the extracted folder and run <strong>ParkIT.exe</strong>. Keep its companion files in the same folder.</li>
-      <li>Choose <strong>Host</strong>, save a profile and open <strong>Practice scanning</strong>. Try sample readings or a photo. Practice entries disappear when you leave.</li></ol>
-      <a href="{{WINDOWS}}">Download ZIP · {{ZIP_SIZE}} <svg><use href="#arrow"/></svg></a></article>
+      <article><h3><svg><use href="#check"/></svg>Get future updates</h3>
+      <ol><li>Install version 2.1 or later once. Open <strong>Settings → Check for updates</strong> to check GitHub or turn daily checks on or off.</li>
+      <li>See what's changed and tap <strong>Download</strong> when ready. ParkIT checks the file before offering installation.</li>
+      <li>If Android asks, allow ParkIT to install updates from this source. Return to ParkIT and tap <strong>Install update</strong>, then confirm in Android.</li></ol>
+      <a href="{{RELEASE}}">See what's new in {{TAG}} <svg><use href="#arrow"/></svg></a></article>
     </div>
   </section>
   <section id="help" class="wrap block questions">
@@ -112,13 +111,11 @@
       <details><summary>How do I get the next version?</summary><p>Starting with 2.1, ParkIT checks GitHub when opened, up to once a day. Open <strong>Settings → Check for updates</strong> to check manually or change this setting. Older copies need a manual download first.</p></details>
       <details><summary>Why is there an Android warning?</summary><p>This APK is distributed directly through GitHub, outside Google Play. Android may ask about the source or offer to scan the file. The APK is signed, but that does not mean Google has reviewed it. If your device flags a harmful app, stop and investigate. <a href="https://support.google.com/googleplay/answer/2812853">About Play Protect ↗</a></p></details>
       <details><summary>Where do vehicle records go?</summary><p>Parking records stay on the device unless you share them through sync, exports or backups. Approved helper phones receive a copy. A hidden list can still be stored on a helper. Update checks contact GitHub without sending your plates or profiles.</p></details>
-      <details><summary>Can I use my laptop without a phone?</summary><p>Yes. The Windows tester reads images using Windows OCR and can save manual entries. Use Android for live plate scanning, nearby sync and Bluetooth printing. The two recognition engines can give different readings.</p></details>
-      <details id="verify"><summary>How do I verify these downloads?</summary>
-        <p>ParkIT {{TAG}} · Released {{DATE}}. The publishing workflow checks both files against GitHub's SHA-256 digests and checks the APK signing certificate. Compare with <a href="{{RELEASE}}">GitHub Releases</a> before installing.</p>
+      <details id="verify"><summary>How do I verify the APK?</summary>
+        <p>ParkIT {{TAG}} · Released {{DATE}}. The publishing workflow compares the APK with GitHub's SHA-256 digest and checks the APK signing certificate. Compare with <a href="{{RELEASE}}">GitHub Releases</a> before installing.</p>
         <label>Android APK · SHA-256</label><code>{{APK_HASH}}</code>
-        <label>Windows ZIP · SHA-256</label><code>{{ZIP_HASH}}</code>
         <label>Android signing certificate · SHA-256</label><code>{{SIGNER}}</code>
-        <p>On Windows, run <strong>Get-FileHash</strong> followed by the downloaded file path in PowerShell. Compare the result with the corresponding file digest above. The portable Windows app is not code-signed.</p>
+        <p>Compare the SHA-256 hash of your downloaded file with the APK value above. If the values differ, do not install the file. The certificate fingerprint identifies the signing key and stays the same across updates.</p>
       </details>
     </div>
   </section>

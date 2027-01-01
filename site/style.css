@@ -37,7 +37,9 @@ p,.option li{color:var(--muted)}
 .get svg:last-child{margin-left:auto;width:19px}
 .get small{display:block;font-size:12px;font-weight:500;opacity:.91;letter-spacing:.01em;margin-top:4px}
 .primary{color:white;background:var(--brand);border:1px solid var(--brand)}
-.secondary{background:#fff;border:1px solid #c0cae2;color:#202e50}
+.guide{padding:12px 14px;font-size:15px}
+.guide svg{width:18px;margin-left:3px}
+.primary{min-width:min(100%,272px)}
 .trust{color:#405477}
 .trust b{color:#8594ae}
 .trust svg,.verify-link svg{height:17px;width:17px}

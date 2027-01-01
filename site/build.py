@@ -8,7 +8,6 @@ import re
 import shutil
 import subprocess
 import urllib.request
-import zipfile
 
 REPO = "MarkCelesteria/Parking-app"
 BASE = f"https://github.com/{REPO}/releases"
@@ -61,7 +60,6 @@ def build():
     release = latest()
     tag = release["tag_name"]
     apk, android_url, android_size, android_hash = asset(release, f"ParkIT-{tag[1:]}.apk")
-    archive, win_url, win_size, win_hash = asset(release, "ParkIT-Windows.zip")
     sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
     tool = "apksigner.bat" if os.name == "nt" else "apksigner"
     tools = sdk / "build-tools"
@@ -77,14 +75,9 @@ def build():
     if [x.lower() for x in fingerprints] != [SIGNER]:
         print([line for line in certs.splitlines() if "SHA-256" in line])
         raise ValueError("Unexpected Android signing certificate")
-    with zipfile.ZipFile(archive) as z:
-        names = {name.replace("\\", "/") for name in z.namelist()}
-        if z.testzip() or not {"ParkIT-Windows/ParkIT.exe",
-                               "ParkIT-Windows/data/app.so"}.issubset(names):
-            raise ValueError("Broken Windows package")
     values = dict(TAG=tag, RELEASE=f"{BASE}/tag/{tag}", DATE=release["published_at"][:10],
-                  ANDROID=android_url, WINDOWS=win_url, APK_SIZE=android_size,
-                  ZIP_SIZE=win_size, APK_HASH=android_hash, ZIP_HASH=win_hash, SIGNER=SIGNER)
+                  ANDROID=android_url, APK_SIZE=android_size,
+                  APK_HASH=android_hash, SIGNER=SIGNER)
     OUT.mkdir(parents=True, exist_ok=True)
     source = ROOT / "site"
     template = (source / "index.html").read_text(encoding="utf8")
