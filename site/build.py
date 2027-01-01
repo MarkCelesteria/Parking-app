@@ -64,10 +64,18 @@ def build():
     archive, win_url, win_size, win_hash = asset(release, "ParkIT-Windows.zip")
     sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
     tool = "apksigner.bat" if os.name == "nt" else "apksigner"
-    signer = sorted((sdk / "build-tools").glob("*/" + tool))[-1]
+    tools = sdk / "build-tools"
+    signer = tools / "36.0.0" / tool
+    if not signer.is_file():
+        signer = sorted(tools.glob("*/" + tool))[-1]
+    print(f"Using {signer}")
     certs = subprocess.check_output(
         [str(signer), "verify", "--print-certs", str(apk)], text=True)
-    if re.findall(r"Signer #\d+ certificate SHA-256 digest: ([a-f0-9]+)", certs) != [SIGNER]:
+    fingerprints = re.findall(
+        r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$",
+        certs, flags=re.MULTILINE | re.IGNORECASE)
+    if [x.lower() for x in fingerprints] != [SIGNER]:
+        print([line for line in certs.splitlines() if "SHA-256" in line])
         raise ValueError("Unexpected Android signing certificate")
     with zipfile.ZipFile(archive) as z:
         names = {name.replace("\\", "/") for name in z.namelist()}
