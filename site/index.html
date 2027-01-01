@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f8f9fd">
+<meta name="description" content="Download ParkIT for Android or try the Windows tester. Log cars and motorcycles offline, correct plate readings and manage parking by profile.">
+<title>ParkIT — Free parking log and plate scanner</title>
+<link rel="icon" href="parkit.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="preview.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="car" viewBox="0 0 24 24"><path d="M4 10l2-6h12l2 6m-16 0h16l2 3v5H2v-5zM5 18v2m14-2v2M5 14h2m10 0h2"/></symbol>
+<symbol id="motor" viewBox="0 0 24 24"><circle cx="5" cy="16" r="4"/><circle cx="19" cy="16" r="4"/><path d="M5 16l4-7h7l3 7M14 5h2l1 4-6 7H5M7 7h3"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="android" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 18a11 11 0 0 1 22 0z"/><path d="m5 5 3 4m11-4-3 4"/><path d="M7 14h.1M17 14h.1" stroke="#3f51b5" stroke-width="2.2"/></symbol>
+<symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m2 5 8-1v7H2zm10-1.3L22 2v9H12zM2 13h8v7l-8-1zm10 0h10v9l-10-1.7z"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 6"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
+</svg>
+<header class="wrap">
+  <a class="brand" href="./"><img src="parkit.png" alt="" width="40" height="40">Park<span>IT</span></a>
+  <nav aria-label="Page sections"><a href="#examples">Features</a><a href="#setup">How to install</a><a href="#help">FAQ</a></nav>
+  <a class="source" href="https://github.com/MarkCelesteria/Parking-app">GitHub <span aria-hidden="true">↗</span></a>
+</header>
+<main>
+  <section class="hero wrap" id="download">
+    <div class="lead">
+      <a class="release" href="{{RELEASE}}"><i></i> ParkIT {{TAG}} <span>Release notes ↗</span></a>
+      <h1>Scan a plate.<br><em>Log a visit.</em></h1>
+      <p>Keep track of cars and motorcycles with an Android phone. Read plates, correct a digit and find a visit in your parking log, even offline.</p>
+      <div class="buttons">
+        <a class="get primary" href="{{ANDROID}}"><svg><use href="#android"/></svg><span>Download for Android<small>APK · {{APK_SIZE}}</small></span><svg><use href="#down"/></svg></a>
+        <a class="get secondary" href="{{WINDOWS}}"><svg><use href="#windows"/></svg><span>Try on Windows<small>ZIP · {{ZIP_SIZE}}</small></span><svg><use href="#down"/></svg></a>
+      </div>
+      <div class="trust"><svg><use href="#check"/></svg>Free to use <b>·</b> No account <b>·</b> No activation code</div>
+      <a class="verify-link" href="#verify"><svg><use href="#lock"/></svg>Verify your download</a>
+    </div>
+    <div class="scene">
+      <div class="lot" aria-hidden="true"><div class="lane"></div><b>01</b><b>02</b><b>03</b><b>04</b></div>
+      <div class="phone" aria-label="Interactive example of the ParkIT vehicle log">
+        <div class="status">9:41 <i></i><span>••• ▰</span></div>
+        <div class="top">‹ <strong>North Gate</strong><span>⋮</span></div>
+        <div class="camera">Camera <span></span></div>
+        <div class="finder"><div><span id="plate">MAB 7234</span></div></div>
+        <div class="form"><span>Plate number</span><b>Save</b></div>
+        <div class="view" id="log-view">
+          <div class="result"><strong>MAB7234</strong><div>Recorded · 9:41 AM</div>
+            <div class="types"><b><svg><use href="#car"/></svg>Car</b><span><svg><use href="#motor"/></svg>Motorcycle</span></div>
+          </div>
+          <div class="counts">Today · 12 &nbsp; Cars · 8 &nbsp; Motorcycles · 4</div>
+          <div class="recent"><b>Recent</b><strong>View all data</strong></div>
+          <div class="entry"><svg><use href="#car"/></svg>MAB7234 <small>9:41 AM</small></div>
+          <div class="entry"><svg><use href="#motor"/></svg>482KPL <small>9:36 AM</small></div>
+        </div>
+        <div class="view correct" id="fix-view" hidden>
+          <strong>Check the plate</strong><p>Tap a wrong number to fix it.</p>
+          <div class="chars">M A B <button id="digit" aria-label="Change the fourth character from 1 to 7">1</button> 2 3 4</div>
+          <p id="hint" aria-live="polite">Try changing 1 to 7</p>
+          <button id="fix">Use 7 instead</button>
+        </div>
+        <div class="bar"></div>
+      </div>
+      <div class="demo-choices" aria-label="App preview">
+        <button aria-pressed="true" data-view="log">Vehicle log</button>
+        <button aria-pressed="false" data-view="fix">Try a correction</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="examples" class="wrap block">
+    <div class="eyebrow">Inside ParkIT</div>
+    <h2>Start with a simple log.</h2>
+    <p class="subtitle">One profile keeps one parking area's records together. Turn on extra tools only where you need them.</p>
+    <div class="examples">
+      <article><span>01 / Daily log</span><h3>Record a vehicle</h3><p>Tap <strong>Host → New profile</strong>, name it and leave <strong>Vehicle log only</strong> on. Open the profile, scan a plate or type it, then choose Car or Motorcycle. A repeat plate counts once per day.</p></article>
+      <article><span>02 / Plate review</span><h3>Catch a mistaken 1 or 7</h3><p>The scanner compares several camera readings and suggests similar saved plates. Tap a character to correct it. Turn on <strong>Check every scan</strong> to review every reading before saving.</p></article>
+      <article><span>03 / Team access</span><h3>Connect another phone</h3><p>Choose <strong>Sync → Start syncing</strong> on the Host. Another Android phone can tap <strong>Join</strong> and choose that profile. Limit helpers, require approval and restrict edits or payments.</p></article>
+    </div>
+    <div class="option">
+      <div><div class="eyebrow">Optional features</div><h2>Running a paid lot?</h2>
+        <p>Choose the pencil beside a profile. Turn off <strong>Vehicle log only</strong> to set rates. Open <strong>Optional features</strong> and enable the tools you want.</p></div>
+      <ul><li><strong>Parking spaces</strong>Assign a bay, reserve a spot or mark an exit on the Host.</li>
+      <li><strong>Payments &amp; receipts</strong>Record cash or digital payments, apply discounts and share a PDF. Confirm transfers in your payment app.</li>
+      <li><strong>Reports</strong>Check peak hours and repeat visits or export records to CSV and Excel.</li></ul>
+    </div>
+  </section>
+  <section id="setup" class="wrap block">
+    <div class="eyebrow">Get started</div>
+    <h2>Install ParkIT</h2>
+    <p class="subtitle">Already using ParkIT? Back up your profiles and sync pending work before updating.</p>
+    <div class="setup">
+      <article><h3><svg><use href="#android"/></svg>Android</h3>
+      <ol><li>Download the signed APK from this page. Open it when the download finishes.</li>
+      <li>Android may ask whether this source may install apps. Check that the file is from this project's GitHub release. Keep Play Protect on.</li>
+      <li>Confirm <strong>Install</strong> or <strong>Update</strong>. Keep your existing copy installed to preserve records. Allow camera access when you want to scan.</li></ol>
+      <a href="{{ANDROID}}">Download APK · {{APK_SIZE}} <svg><use href="#arrow"/></svg></a></article>
+      <article><h3><svg><use href="#windows"/></svg>Windows tester</h3>
+      <ol><li>Download the ZIP on a Windows 10 or 11 laptop. Right-click it and choose <strong>Extract All</strong>.</li>
+      <li>Open the extracted folder and run <strong>ParkIT.exe</strong>. Keep its companion files in the same folder.</li>
+      <li>Choose <strong>Host</strong>, save a profile and open <strong>Practice scanning</strong>. Try sample readings or a photo. Practice entries disappear when you leave.</li></ol>
+      <a href="{{WINDOWS}}">Download ZIP · {{ZIP_SIZE}} <svg><use href="#arrow"/></svg></a></article>
+    </div>
+  </section>
+  <section id="help" class="wrap block questions">
+    <div><div class="eyebrow">Help</div><h2>Common questions</h2><a href="https://github.com/MarkCelesteria/Parking-app#readme">Read the full guide ↗</a></div>
+    <div>
+      <details><summary>Is ParkIT free? Does it need internet?</summary><p>There is no fee or activation code. You can log vehicles and read plates offline. Checking for or downloading updates needs internet access.</p></details>
+      <details><summary>How do I get the next version?</summary><p>Starting with 2.1, ParkIT checks GitHub when opened, up to once a day. Open <strong>Settings → Check for updates</strong> to check manually or change this setting. Older copies need a manual download first.</p></details>
+      <details><summary>Why is there an Android warning?</summary><p>This APK is distributed directly through GitHub, outside Google Play. Android may ask about the source or offer to scan the file. The APK is signed, but that does not mean Google has reviewed it. If your device flags a harmful app, stop and investigate. <a href="https://support.google.com/googleplay/answer/2812853">About Play Protect ↗</a></p></details>
+      <details><summary>Where do vehicle records go?</summary><p>Parking records stay on the device unless you share them through sync, exports or backups. Approved helper phones receive a copy. A hidden list can still be stored on a helper. Update checks contact GitHub without sending your plates or profiles.</p></details>
+      <details><summary>Can I use my laptop without a phone?</summary><p>Yes. The Windows tester reads images using Windows OCR and can save manual entries. Use Android for live plate scanning, nearby sync and Bluetooth printing. The two recognition engines can give different readings.</p></details>
+      <details id="verify"><summary>How do I verify these downloads?</summary>
+        <p>ParkIT {{TAG}} · Released {{DATE}}. The publishing workflow checks both files against GitHub's SHA-256 digests and checks the APK signing certificate. Compare with <a href="{{RELEASE}}">GitHub Releases</a> before installing.</p>
+        <label>Android APK · SHA-256</label><code>{{APK_HASH}}</code>
+        <label>Windows ZIP · SHA-256</label><code>{{ZIP_HASH}}</code>
+        <label>Android signing certificate · SHA-256</label><code>{{SIGNER}}</code>
+        <p>On Windows, run <strong>Get-FileHash</strong> followed by the downloaded file path in PowerShell. Compare the result with the corresponding file digest above. The portable Windows app is not code-signed.</p>
+      </details>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><a class="brand" href="#download"><img src="parkit.png" alt="" width="32" height="32">Park<span>IT</span></a><a href="{{RELEASE}}">Latest release ↗</a><a href="https://github.com/MarkCelesteria/Parking-app/issues">Report an issue ↗</a></footer>
+</body>
+</html>
