@@ -27,8 +27,11 @@ class HostInfo {
 HostInfo? _parseHost(String endpointId, String nick) {
   final p = nick.split('|');
   if (p.length < 3) return null;
-  return HostInfo(endpointId, p.sublist(0, p.length - 2).join('|'),
-      '${p[p.length - 2]}|${p.last}');
+  return HostInfo(
+    endpointId,
+    p.sublist(0, p.length - 2).join('|'),
+    '${p[p.length - 2]}|${p.last}',
+  );
 }
 
 /// Host: a Join that synced but has not pressed End sync yet.
@@ -66,6 +69,29 @@ class _Session {
   bool finished = false;
 }
 
+Map<String, dynamic> helperOptions(Profile p) => {
+  for (final k in [
+    'simple',
+    'noEdit',
+    'noHistory',
+    'noDelete',
+    'noPrices',
+    'scanOnly',
+    'manualSync',
+    'boost',
+    'confirm',
+    'zoom',
+    'confidence',
+    'cooldown',
+    'continuous',
+    'voice',
+    'autoLight',
+    'grace',
+    'cap',
+  ])
+    if (p.options.containsKey(k)) k: p.options[k],
+};
+
 class SyncService {
   SyncService._();
   static final SyncService instance = SyncService._();
@@ -90,20 +116,34 @@ class SyncService {
 
   Future<void> _saveOpen(List<OpenJoin> l) async {
     openJoins.value = l;
-    await (await SharedPreferences.getInstance())
-        .setStringList(_openKey, [for (final j in l) j.encode()]);
+    await (await SharedPreferences.getInstance()).setStringList(_openKey, [
+      for (final j in l) j.encode(),
+    ]);
   }
 
-  Future<void> forgetOpen(String id) =>
-      _saveOpen(openJoins.value.where((j) => j.id != id).toList());
+  String get _approved => 'approved_joins_$_hostSlot';
+  Future<void> forgetOpen(String id) async {
+    await stopHost();
+    final sp = await SharedPreferences.getInstance();
+    await sp.setStringList(
+      _approved,
+      [...?sp.getStringList(_approved)]..remove(id),
+    );
+    await _saveOpen(openJoins.value.where((j) => j.id != id).toList());
+  }
 
   Future<void> _trackJoin(_Session s) async {
     final old = openJoins.value.where((j) => j.id == s.peerId).firstOrNull;
     final l = openJoins.value.where((j) => j.id != s.peerId).toList();
     if (!s.exit) {
-      l.add(OpenJoin(s.peerId, s.peerName,
+      l.add(
+        OpenJoin(
+          s.peerId,
+          s.peerName,
           old?.since ?? AppDb.instance.today(),
-          DateTime.now().millisecondsSinceEpoch));
+          DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
     }
     await _saveOpen(l);
   }
@@ -142,7 +182,8 @@ class SyncService {
     var id = sp.getString('dev_id');
     if (id == null) {
       final r = Random.secure();
-      id = '${r.nextInt(1 << 30).toRadixString(36)}'
+      id =
+          '${r.nextInt(1 << 30).toRadixString(36)}'
           '${r.nextInt(1 << 30).toRadixString(36)}';
       await sp.setString('dev_id', id);
     }
@@ -153,9 +194,9 @@ class SyncService {
       .sendBytesPayload(id, Uint8List.fromList(utf8.encode(jsonEncode(m))));
 
   List<List<Object?>> _chunks(List<Map<String, Object?>> recs) => [
-        for (var i = 0; i < recs.length; i += _batch)
-          recs.sublist(i, min(i + _batch, recs.length)),
-      ];
+    for (var i = 0; i < recs.length; i += _batch)
+      recs.sublist(i, min(i + _batch, recs.length)),
+  ];
 
   // ------------------------------------------------------------- Host
 
@@ -179,9 +220,11 @@ class SyncService {
         serviceId: _serviceId,
       );
       hostOn.value = ok;
-      _log(ok
-          ? 'Syncing: visible to nearby Join devices'
-          : 'Could not start syncing');
+      _log(
+        ok
+            ? 'Syncing: visible to nearby Join devices'
+            : 'Could not start syncing',
+      );
       return ok;
     } catch (e) {
       _log('Sync error: $e');
@@ -206,13 +249,37 @@ class SyncService {
     final joinId = parts.last;
     final joinName = parts.first;
     final sp = await SharedPreferences.getInstance();
-    final known = [...?sp.getStringList('approved_joins')];
-    var ok = known.contains(joinId);
+    final p = AppDb.instance.profile;
+    final slot = p.slot;
+    final limit = p.number('limit');
+    bool atLimit() {
+      final active = {
+        for (final j in openJoins.value) j.id,
+        for (final s in _sessions.values)
+          if (s.host) s.peerId,
+      };
+      return limit > 0 && !active.contains(joinId) && active.length >= limit;
+    }
+
+    if (!hostOn.value ||
+        p.isJoin ||
+        atLimit() ||
+        parts.length != 2 ||
+        joinId.isEmpty) {
+      await Nearby().rejectConnection(id);
+      return;
+    }
+    final known = [...?sp.getStringList(_approved)];
+    var ok = !p.on('ask') && known.contains(joinId);
     if (!ok) {
       ok = await (askAccept?.call(joinName) ?? Future.value(false));
-      if (ok) await sp.setStringList('approved_joins', [...known, joinId]);
+      if (ok && !p.on('ask') && slot == _hostSlot)
+        await sp.setStringList(_approved, [...known, joinId]);
     }
-    if (!ok) {
+    if (!ok ||
+        atLimit() ||
+        !hostOn.value ||
+        slot != AppDb.instance.profile.slot) {
       await Nearby().rejectConnection(id);
       return;
     }
@@ -233,7 +300,33 @@ class SyncService {
       final now = DateTime.now().millisecondsSinceEpoch; // before exporting
       final recs = await db.syncExport(forJoin: true, since: since, all: full);
       final cfg = db.profile.toJson();
-      for (final k in ['expenses', 'revenue', 'pctAfterFixed', 'keepMonths', 'subPlans']) {
+      final profile = db.profile;
+      cfg['options'] = helperOptions(profile);
+      if (profile.on('noPrices')) {
+        cfg.addAll({
+          'price': 0.0,
+          'typePrices': {},
+          'rates': [],
+          'typeRates': {},
+          'nightRates': {},
+          'extras': [],
+          'sections': [],
+          'sectionPricing': false,
+          'extraPay': false,
+          'customPay': false,
+          'advance': false,
+        });
+        for (final row in recs) {
+          if (row['sub'] != true) row.addAll({'a': 0.0, 'du': 0.0, 'x': []});
+        }
+      }
+      for (final k in [
+        'expenses',
+        'revenue',
+        'pctAfterFixed',
+        'keepMonths',
+        'subPlans',
+      ]) {
         cfg.remove(k); // the Join never gets money/expense settings
       }
       await _send(id, {'t': 'cfg', 'p': cfg});
@@ -254,7 +347,12 @@ class SyncService {
     try {
       final db = AppDb.instance;
       await db.syncApply(s.rows, fromHost: false);
-      await db.syncDeletes(s.dels);
+      if (!db.profile.on('noDelete')) await db.syncDeletes(s.dels);
+      if (s.rows.isNotEmpty || s.dels.isNotEmpty)
+        await db.audit(
+          'Helper sync · ${s.rows.length} records',
+          actor: s.peerName,
+        );
       await _trackJoin(s);
       await _send(id, {'t': 'ack'});
       changes.value++;
@@ -268,10 +366,7 @@ class SyncService {
 
   /// Join: everything from the Host arrived -> merge it, then send ours.
   Future<void> _joinTry(String id, _Session s) async {
-    if (s.finished ||
-        s.expect == null ||
-        s.got < s.expect! ||
-        s.cfg == null) {
+    if (s.finished || s.expect == null || s.got < s.expect! || s.cfg == null) {
       return;
     }
     s.finished = true;
@@ -281,17 +376,24 @@ class SyncService {
       final prof = Profile.fromJson({...s.cfg!, 'slot': 0});
       await ProfileStore.save(prof);
       await db.use(prof);
+      if (prof.on('manualSync')) stopAuto();
       s.sentDels = [...?sp.getStringList('pending_del')];
       await db.syncApply(s.rows, fromHost: true);
-      await db.syncDeletes(s.sentDels); // keep our deletes if the Host re-sent them
+      await db.syncDeletes(
+        s.sentDels,
+      ); // keep our deletes if the Host re-sent them
       s.exportAt = DateTime.now().millisecondsSinceEpoch;
       final mine = await db.syncExport(forJoin: false, all: s.full);
       final ch = _chunks(mine);
       for (final c in ch) {
         await _send(id, {'t': 'rows', 'r': c});
       }
-      await _send(id,
-          {'t': 'joindone', 'n': ch.length, 'dels': s.sentDels, 'exit': s.exit});
+      await _send(id, {
+        't': 'joindone',
+        'n': ch.length,
+        'dels': s.sentDels,
+        'exit': s.exit,
+      });
     } catch (e) {
       _log('Sync error: $e');
       if (s.done?.isCompleted == false) s.done!.complete(false);
@@ -319,7 +421,14 @@ class SyncService {
     final s = _sessions[id];
     final b = p.bytes;
     if (s == null || p.type != PayloadType.BYTES || b == null) return;
-    final m = jsonDecode(utf8.decode(b)) as Map<String, dynamic>;
+    final Map<String, dynamic> m;
+    try {
+      m = jsonDecode(utf8.decode(b)) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    if (s.host && !{'hello', 'rows', 'joindone'}.contains(m['t'])) return;
+    if (!s.host && !{'cfg', 'rows', 'hostdone', 'ack'}.contains(m['t'])) return;
     switch (m['t']) {
       case 'hello':
         _hostSend(id, (m['since'] as int?) ?? 0, m['full'] == true);
@@ -372,7 +481,8 @@ class SyncService {
       ..hostKey = h.key
       ..peerName = h.name
       ..exit = exit
-      ..full = paired == h.key &&
+      ..full =
+          paired == h.key &&
           lastDay != null &&
           lastDay != AppDb.instance.today()
       ..done = Completer<bool>();
@@ -405,8 +515,10 @@ class SyncService {
       _log('Could not connect: $e');
       return false;
     }
-    final ok = await s.done!.future
-        .timeout(const Duration(seconds: 90), onTimeout: () => false);
+    final ok = await s.done!.future.timeout(
+      const Duration(seconds: 90),
+      onTimeout: () => false,
+    );
     _sessions.remove(h.endpointId);
     try {
       await Nearby().disconnectFromEndpoint(h.endpointId);
@@ -465,7 +577,13 @@ class SyncService {
     final key = sp.getString('paired_host');
     await AppDb.instance.wipe(0);
     await ProfileStore.delete(0);
-    for (final k in ['paired_host', 'paired_name', 'pending_del', 'since_$key', 'last_day_$key']) {
+    for (final k in [
+      'paired_host',
+      'paired_name',
+      'pending_del',
+      'since_$key',
+      'last_day_$key',
+    ]) {
       await sp.remove(k);
     }
     return true;
@@ -478,6 +596,10 @@ class SyncService {
   void startAuto() {
     _auto?.cancel();
     _first?.cancel();
+    if (AppDb.instance.profile.on('manualSync')) {
+      _auto = null;
+      return;
+    }
     _auto = Timer.periodic(const Duration(seconds: 60), (_) => syncNow());
     _first = Timer(const Duration(seconds: 15), () {
       if (_auto != null) syncNow();
@@ -522,8 +644,10 @@ class SyncService {
         onEndpointLost: (_) {},
         serviceId: _serviceId,
       );
-      final h = await found.future
-          .timeout(const Duration(seconds: 12), onTimeout: () => null);
+      final h = await found.future.timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => null,
+      );
       await Nearby().stopDiscovery();
       if (h == null) {
         _log('Host not nearby');
@@ -567,8 +691,10 @@ class _HostSyncPageState extends State<HostSyncPage> {
         builder: (_, on, __) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Icon(on ? Icons.bluetooth_connected : Icons.bluetooth_disabled,
-                size: 64),
+            Icon(
+              on ? Icons.bluetooth_connected : Icons.bluetooth_disabled,
+              size: 64,
+            ),
             const SizedBox(height: 12),
             Center(
               child: Text(
@@ -585,27 +711,48 @@ class _HostSyncPageState extends State<HostSyncPage> {
             ),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: () =>
-                  on ? s.stopHost() : s.startHost(widget.profile),
+              onPressed: () => on ? s.stopHost() : s.startHost(widget.profile),
               child: Text(on ? 'Stop syncing' : 'Start syncing'),
+            ),
+            ListTile(
+              title: const Text('Join settings'),
+              subtitle: Text(
+                '${widget.profile.on("scanOnly") || widget.profile.on("noPrices") || widget.profile.simple ? "Scan only" : "Scan and collect"} · ${widget.profile.on("ask") ? "Always ask" : "Remember devices"}\nEdit this profile to change helper controls.',
+              ),
+            ),
+            TextButton(
+              onPressed: () async {
+                await s.stopHost();
+                await (await SharedPreferences.getInstance()).remove(
+                  s._approved,
+                );
+                s._log(
+                  'All approvals cleared. Restart sync to approve devices.',
+                );
+              },
+              child: const Text('Stop and clear all approvals'),
             ),
             ValueListenableBuilder<List<OpenJoin>>(
               valueListenable: s.openJoins,
-              builder: (_, l, __) => Column(children: [
-                for (final j in l)
-                  ListTile(
-                    leading: const Icon(Icons.warning_amber),
-                    title: Text("${j.name} hasn't exited the sync yet"),
-                    subtitle: Text(j.last > 0
-                        ? 'Last sync ${_when(j.last)} · since ${j.since}'
-                        : 'since ${j.since}'),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.close),
-                      tooltip: 'Forget',
-                      onPressed: () => s.forgetOpen(j.id),
+              builder: (_, l, __) => Column(
+                children: [
+                  for (final j in l)
+                    ListTile(
+                      leading: const Icon(Icons.warning_amber),
+                      title: Text("${j.name} hasn't exited the sync yet"),
+                      subtitle: Text(
+                        j.last > 0
+                            ? 'Last sync ${_when(j.last)} · since ${j.since}'
+                            : 'since ${j.since}',
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.close),
+                        tooltip: 'Forget',
+                        onPressed: () => s.forgetOpen(j.id),
+                      ),
                     ),
-                  ),
-              ]),
+                ],
+              ),
             ),
             const Divider(height: 32),
             ValueListenableBuilder<List<String>>(

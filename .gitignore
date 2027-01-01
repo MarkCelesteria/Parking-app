@@ -35,6 +35,11 @@ migrate_working_dir/
 
 # Symbolication related
 app.*.symbols
+/symbols_archive/
+*.jks
+*.keystore
+*.key
+license_log.csv
 
 # Obfuscation related
 app.*.map.json

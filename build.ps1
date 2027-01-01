@@ -1,7 +1,9 @@
+$properties = if ($env:PARKIT_KEY_PROPERTIES) { $env:PARKIT_KEY_PROPERTIES } else { 'android/key.properties' }
+if (!(Test-Path -LiteralPath $properties)) { throw 'Set PARKIT_KEY_PROPERTIES or configure android/key.properties before signing.' }
 $v = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)').Matches[0].Groups[1].Value
 $tag = $v -replace '\+', '_'
 
-flutter build apk --release --obfuscate --split-debug-info=build/symbols
+flutter build apk --no-pub --release --obfuscate --split-debug-info=build/symbols
 if ($LASTEXITCODE -ne 0) { Write-Host "Build failed"; exit 1 }
 
 $out = "build\app\outputs\flutter-apk"

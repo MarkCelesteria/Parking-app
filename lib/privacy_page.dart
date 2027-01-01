@@ -19,7 +19,7 @@ class PrivacyPage extends StatelessWidget {
         'Lists you create: exempt plates, the watch list (with your notes), '
             'prices and expenses.',
         'For sync: the username a Join phone enters.',
-        'For licensing: this phone\'s Device ID and its license code.',
+        'Random sync identifiers, optional operator names and activity history.',
       ],
     ),
     (
@@ -27,8 +27,9 @@ class PrivacyPage extends StatelessWidget {
       [
         'The camera is used only to read plate text. Reading is done on the '
             'phone itself.',
-        'Camera images are not saved, not shown in the records and not sent '
-            'anywhere. Only the plate text is kept.',
+        'By default, only plate text is kept. If you enable photos, a '
+            'cropped image of the scan area is saved with new visits on the Host and included in backups.',
+        'Voice announcements use the phone’s speech engine. Nearby people may hear the plate.',
       ],
     ),
     (
@@ -57,8 +58,9 @@ class PrivacyPage extends StatelessWidget {
     (
       '5. Backups and exports',
       [
-        'A backup file or a PDF export contains the records. It is saved '
-            'where you choose.',
+        'Backups, receipts, photos and exported reports can contain private records. '
+            'Daily backups go to the folder you choose. A cloud folder may upload them. '
+            'Saved backups are separate copies and are not automatically deleted.',
         'You are responsible for keeping those files safe and for not '
             'sharing them with people who should not see them.',
       ],
@@ -95,15 +97,18 @@ class PrivacyPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Privacy & data',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const Text(
+            'Privacy & data',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 16),
           const Text(_intro),
           const SizedBox(height: 20),
           for (final s in _sections) ...[
-            Text(s.$1,
-                style: const TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.bold)),
+            Text(
+              s.$1,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 6),
             for (final p in s.$2)
               Padding(

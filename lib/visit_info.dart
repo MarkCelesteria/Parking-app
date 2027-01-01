@@ -20,8 +20,7 @@ String _two(int n) => n.toString().padLeft(2, '0');
 double dueNow(Profile p, Visit v) {
   final q = p.forSection(v.section);
   return p.mode == PayMode.hours
-      ? q.feeBetween(
-          v.vtype, v.scanAt, DateTime.now().millisecondsSinceEpoch)
+      ? q.feeBetween(v.vtype, v.scanAt, DateTime.now().millisecondsSinceEpoch)
       : q.priceFor(v.vtype);
 }
 
@@ -39,25 +38,36 @@ String ymd(int ms) {
 String visitInfo(Visit v, Profile p) {
   final parts = <String>[];
   parts.add(kVehicleTypes[v.vtype] ?? 'Car');
+  if (p.simple) {
+    if (p.scanTime) parts.add(hm(v.scanAt));
+    return parts.join(' · ');
+  }
   if (p.isExempt(v.plate)) parts.add('exempt');
   if (p.scanTime) parts.add('in ${hm(v.scanAt)}');
   if (p.mode == PayMode.hours) {
     if (v.paidAt != null) {
       parts.add('out ${hm(v.paidAt!)}');
-      parts.add(minText(((v.paidAt! - v.scanAt) / 60000).ceil().clamp(1, 1 << 30).toInt()));
+      parts.add(
+        minText(
+          ((v.paidAt! - v.scanAt) / 60000).ceil().clamp(1, 1 << 30).toInt(),
+        ),
+      );
     }
   } else if (p.paidTime && v.paidAt != null) {
     parts.add('paid ${hm(v.paidAt!)}');
   }
   if (v.paid && p.subscription && v.paidAt == null && !p.isExempt(v.plate)) {
-    parts.add(v.subName == null
-        ? 'subscribed until ${ymd(v.paidUntil)}'
-        : 'subscribed to ${v.subName} until ${ymd(v.paidUntil)}');
+    parts.add(
+      v.subName == null
+          ? 'subscribed until ${ymd(v.paidUntil)}'
+          : 'subscribed to ${v.subName} until ${ymd(v.paidUntil)}',
+    );
   }
   if (!v.paid && v.paidAt != null && p.mode != PayMode.day) {
     parts.add('expired');
   }
-  if (p.hasPrice && v.amount > 0) parts.add('₱${v.amount.toStringAsFixed(0)}');
+  if (p.showPrices && p.hasPrice && v.amount > 0)
+    parts.add('₱${v.amount.toStringAsFixed(0)}');
   return parts.join(' · ');
 }
 
@@ -75,14 +85,14 @@ Widget colorDot(String? key, {double size = 16}) => kVehicleColors[key] == null
     : _dot(key, size);
 
 Widget _dot(String? key, double size) => Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: kVehicleColors[key] ?? Colors.transparent,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.black26),
-      ),
-    );
+  width: size,
+  height: size,
+  decoration: BoxDecoration(
+    color: kVehicleColors[key] ?? Colors.transparent,
+    shape: BoxShape.circle,
+    border: Border.all(color: Colors.black26),
+  ),
+);
 
 const kVehicleIcons = <String, IconData>{
   'car': Icons.directions_car,
@@ -124,8 +134,13 @@ class VehicleIcon extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            Icon(kVehicleIcons[type] ?? Icons.directions_car,
-                size: 28, color: selected ? c : Colors.black45),
+            Icon(
+              kVehicleIcons[type] ?? Icons.directions_car,
+              size: 28,
+              color: selected
+                  ? c
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ],
         ),
       ),
@@ -140,8 +155,12 @@ class UnpaidBadge extends StatelessWidget {
   final Visit visit;
   final Profile profile;
   final void Function(Visit)? onChanged;
-  const UnpaidBadge(
-      {super.key, required this.visit, required this.profile, this.onChanged});
+  const UnpaidBadge({
+    super.key,
+    required this.visit,
+    required this.profile,
+    this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -155,19 +174,19 @@ class UnpaidBadge extends StatelessWidget {
       onTap: onChanged == null
           ? null
           : () => showDialog(
-                context: context,
-                builder: (_) =>
-                    UnpaidDialog(visit: visit, onChanged: onChanged!),
-              ),
+              context: context,
+              builder: (_) => UnpaidDialog(visit: visit, onChanged: onChanged!),
+            ),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Text(
           'Unpaid +$n $unit$money',
           style: TextStyle(
-              color: Colors.red.shade900,
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-              decoration: TextDecoration.underline),
+            color: Colors.red.shade900,
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
+            decoration: TextDecoration.underline,
+          ),
         ),
       ),
     );
@@ -236,13 +255,16 @@ class _UnpaidDialogState extends State<UnpaidDialog> {
                   for (final r in _rows)
                     SizedBox(
                       height: rowH,
-                      child: Row(children: [
-                        Expanded(child: Text(r.day)),
-                        if (r.due > 0) Text(_peso(r.due)),
-                        TextButton(
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(r.day)),
+                          if (r.due > 0) Text(_peso(r.due)),
+                          TextButton(
                             onPressed: () => _payOne(r),
-                            child: const Text('Mark paid')),
-                      ]),
+                            child: const Text('Mark paid'),
+                          ),
+                        ],
+                      ),
                     ),
                 ],
               ),
@@ -251,18 +273,22 @@ class _UnpaidDialogState extends State<UnpaidDialog> {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                    '+$hidden older (records already deleted)${hiddenMoney > 0 ? ' · ${_peso(hiddenMoney)}' : ''}'),
+                  '+$hidden older (records already deleted)${hiddenMoney > 0 ? ' · ${_peso(hiddenMoney)}' : ''}',
+                ),
               ),
           ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
         FilledButton(
           onPressed: _payAll,
-          child: Text(_v.owedAmt > 0 ? 'Pay all · ${_peso(_v.owedAmt)}' : 'Pay all'),
+          child: Text(
+            _v.owedAmt > 0 ? 'Pay all · ${_peso(_v.owedAmt)}' : 'Pay all',
+          ),
         ),
       ],
     );

@@ -5,6 +5,7 @@ import 'package:printing/printing.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'db.dart';
+import 'operations.dart';
 import 'parkit_logo.dart';
 import 'plate.dart';
 import 'profile.dart';
@@ -24,12 +25,32 @@ final _green = PdfColor.fromHex('#2E7D32');
 final _red = PdfColor.fromHex('#C62828');
 
 const _mon = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 const _monFull = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 
 /// 2026-10-05 -> "5 Oct 2026"
@@ -58,10 +79,10 @@ String _stamp() {
 }
 
 PdfColor _statusColor(String s) => switch (s) {
-      'PAID' => _green,
-      'UNPAID' => _red,
-      _ => _grey,
-    };
+  'PAID' => _green,
+  'UNPAID' => _red,
+  _ => _grey,
+};
 
 class _Col {
   final String head;
@@ -116,7 +137,8 @@ pw.Widget _grid(
         pw.TableRow(
           decoration: (total && r == rows.length - 1)
               ? pw.BoxDecoration(
-                  border: pw.Border(top: pw.BorderSide(color: _ink, width: 1)))
+                  border: pw.Border(top: pw.BorderSide(color: _ink, width: 1)),
+                )
               : null,
           children: [
             for (var c = 0; c < head.length; c++)
@@ -138,8 +160,11 @@ pw.Widget _grid(
 class AllDataPage extends StatefulWidget {
   final Profile profile;
   final bool resetOnOpen; // from the profile form: save PDF, then delete visits
-  const AllDataPage(
-      {super.key, required this.profile, this.resetOnOpen = false});
+  const AllDataPage({
+    super.key,
+    required this.profile,
+    this.resetOnOpen = false,
+  });
 
   @override
   State<AllDataPage> createState() => _AllDataPageState();
@@ -175,8 +200,8 @@ class _AllDataPageState extends State<AllDataPage> {
     }
   }
 
-  void _toast(String m) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(m)));
+  void _toast(String m) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   bool _match(Visit v) {
     if (_type != null && v.vtype != _type) return false;
@@ -194,7 +219,9 @@ class _AllDataPageState extends State<AllDataPage> {
 
   Future<void> _load() async {
     final days = await AppDb.instance.daysWithData();
-    final all = (_unpaid && !_p.isJoin) ? await AppDb.instance.allUnpaid(q: _q) : await AppDb.instance.visitsOn(_day, q: _q);
+    final all = (_unpaid && !_p.isJoin)
+        ? await AppDb.instance.allUnpaid(q: _q)
+        : await AppDb.instance.visitsOn(_day, q: _q);
     final r = all.where(_match).toList();
     final notes = await AppDb.instance.notesOn(_noteDay);
     final exps = await AppDb.instance.dayExpensesOn(_noteDay);
@@ -215,8 +242,7 @@ class _AllDataPageState extends State<AllDataPage> {
     final alts = lookalikes(v.plate);
     for (final e in _p.exempt) {
       final p = e.split('|');
-      if ((p.length < 2 || p[1].compareTo(v.day) >= 0) &&
-          alts.contains(p[0])) {
+      if ((p.length < 2 || p[1].compareTo(v.day) >= 0) && alts.contains(p[0])) {
         return true;
       }
     }
@@ -232,16 +258,23 @@ class _AllDataPageState extends State<AllDataPage> {
   String _status(Visit v) => _exemptOn(v)
       ? 'EXEMPT'
       : _subbed(v)
-          ? 'SUBSCRIBED'
-          : _paidV(v)
-              ? 'PAID'
-              : 'UNPAID';
+      ? 'SUBSCRIBED'
+      : _paidV(v)
+      ? 'PAID'
+      : 'UNPAID';
 
   /// yyyy-MM of every month from [a] to [b] (both yyyy-MM-dd).
   Iterable<String> _months(String a, String b) sync* {
-    var m = DateTime(int.parse(a.substring(0, 4)), int.parse(a.substring(5, 7)), 1);
-    final end =
-        DateTime(int.parse(b.substring(0, 4)), int.parse(b.substring(5, 7)), 1);
+    var m = DateTime(
+      int.parse(a.substring(0, 4)),
+      int.parse(a.substring(5, 7)),
+      1,
+    );
+    final end = DateTime(
+      int.parse(b.substring(0, 4)),
+      int.parse(b.substring(5, 7)),
+      1,
+    );
     while (!m.isAfter(end)) {
       yield '${m.year}-${m.month.toString().padLeft(2, '0')}';
       m = DateTime(m.year, m.month + 1, 1);
@@ -258,21 +291,23 @@ class _AllDataPageState extends State<AllDataPage> {
     final first = DateTime.parse(list.first);
     final last = DateTime.parse(list.last);
     final how = await _choose('Export PDF', {
-      'month': const Row(children: [
-        Icon(Icons.calendar_month),
-        SizedBox(width: 12),
-        Text('Whole month'),
-      ]),
-      'day': const Row(children: [
-        Icon(Icons.today),
-        SizedBox(width: 12),
-        Text('One day'),
-      ]),
-      'range': const Row(children: [
-        Icon(Icons.date_range),
-        SizedBox(width: 12),
-        Text('Date range'),
-      ]),
+      'month': const Row(
+        children: [
+          Icon(Icons.calendar_month),
+          SizedBox(width: 12),
+          Text('Whole month'),
+        ],
+      ),
+      'day': const Row(
+        children: [Icon(Icons.today), SizedBox(width: 12), Text('One day')],
+      ),
+      'range': const Row(
+        children: [
+          Icon(Icons.date_range),
+          SizedBox(width: 12),
+          Text('Date range'),
+        ],
+      ),
     });
     if (how == null || !mounted) return null;
 
@@ -288,7 +323,8 @@ class _AllDataPageState extends State<AllDataPage> {
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(c, m['m'] as String),
                 child: Text(
-                    '${_monthName(m['m'] as String)}  (${m['n']} days)'),
+                  '${_monthName(m['m'] as String)}  (${m['n']} days)',
+                ),
               ),
           ],
         ),
@@ -332,16 +368,19 @@ class _AllDataPageState extends State<AllDataPage> {
       builder: (c) => AlertDialog(
         title: const Text('Save as PDF and delete all visits?'),
         content: const Text(
-            'All visits of this profile are saved as a PDF file, then deleted from the app.\n\n'
-            'A PDF cannot be imported back. After this, the deleted visits can NEVER be recovered digitally from the app, so keep the PDF safe.\n\n'
-            'Vehicles, subscriptions, advance balances and sales records stay.'),
+          'All visits of this profile are saved as a PDF file, then deleted from the app.\n\n'
+          'A PDF cannot be imported back. After this, the deleted visits can NEVER be recovered digitally from the app, so keep the PDF safe.\n\n'
+          'Vehicles, subscriptions, advance balances and sales records stay.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Save PDF and delete')),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Save PDF and delete'),
+          ),
         ],
       ),
     );
@@ -363,8 +402,12 @@ class _AllDataPageState extends State<AllDataPage> {
       adv.addAll(await AppDb.instance.advInMonth(ym));
     }
     _toast('Creating PDF...');
-    final doc =
-        await _buildPdf('${_nice(from)} to ${_nice(to)}', visits, subs, adv);
+    final doc = await _buildPdf(
+      '${_nice(from)} to ${_nice(to)}',
+      visits,
+      subs,
+      adv,
+    );
     final bytes = await doc.save();
     final path = await FilePicker.platform.saveFile(
       dialogTitle: 'Save visits PDF',
@@ -412,8 +455,12 @@ class _AllDataPageState extends State<AllDataPage> {
     );
   }
 
-  Future<pw.Document> _buildPdf(String label, List<Visit> visits,
-      Map<String, double> subs, Map<String, double> adv) async {
+  Future<pw.Document> _buildPdf(
+    String label,
+    List<Visit> visits,
+    Map<String, double> subs,
+    Map<String, double> adv,
+  ) async {
     final logo = _p.pdfLogo
         ? pw.MemoryImage(await parkitLogoPng(color: const Color(0xFF263238)))
         : null;
@@ -439,57 +486,72 @@ class _AllDataPageState extends State<AllDataPage> {
 
     // ---- pieces
     pw.Widget stat(String t, String value, {PdfColor? color}) => pw.Expanded(
-          child: pw.Container(
-            height: 48,
-            padding: const pw.EdgeInsets.fromLTRB(10, 8, 8, 8),
-            decoration: pw.BoxDecoration(
-              color: _soft,
-              border: pw.Border(left: pw.BorderSide(color: _amber, width: 3)),
-            ),
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.FittedBox(
-                  fit: pw.BoxFit.scaleDown,
-                  alignment: pw.Alignment.centerLeft,
-                  child: pw.Text(t.toUpperCase(),
-                      style: pw.TextStyle(
-                          fontSize: 7, color: _grey, letterSpacing: 0.6)),
+      child: pw.Container(
+        height: 48,
+        padding: const pw.EdgeInsets.fromLTRB(10, 8, 8, 8),
+        decoration: pw.BoxDecoration(
+          color: _soft,
+          border: pw.Border(left: pw.BorderSide(color: _amber, width: 3)),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.FittedBox(
+              fit: pw.BoxFit.scaleDown,
+              alignment: pw.Alignment.centerLeft,
+              child: pw.Text(
+                t.toUpperCase(),
+                style: pw.TextStyle(
+                  fontSize: 7,
+                  color: _grey,
+                  letterSpacing: 0.6,
                 ),
-                pw.SizedBox(height: 4),
-                pw.FittedBox(
-                  fit: pw.BoxFit.scaleDown,
-                  alignment: pw.Alignment.centerLeft,
-                  child: pw.Text(value,
-                      style: pw.TextStyle(
-                          fontSize: 14,
-                          fontWeight: pw.FontWeight.bold,
-                          color: color ?? _ink)),
-                ),
-              ],
+              ),
             ),
-          ),
-        );
+            pw.SizedBox(height: 4),
+            pw.FittedBox(
+              fit: pw.BoxFit.scaleDown,
+              alignment: pw.Alignment.centerLeft,
+              child: pw.Text(
+                value,
+                style: pw.TextStyle(
+                  fontSize: 14,
+                  fontWeight: pw.FontWeight.bold,
+                  color: color ?? _ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
 
     pw.Widget heading(String t) => pw.Padding(
-          padding: const pw.EdgeInsets.only(top: 18, bottom: 6),
-          child: pw.Row(children: [
-            pw.Container(width: 3, height: 11, color: _amber),
-            pw.SizedBox(width: 6),
-            pw.Text(t,
-                style: pw.TextStyle(
-                    fontSize: 11,
-                    fontWeight: pw.FontWeight.bold,
-                    color: _ink)),
-          ]),
-        );
+      padding: const pw.EdgeInsets.only(top: 18, bottom: 6),
+      child: pw.Row(
+        children: [
+          pw.Container(width: 3, height: 11, color: _amber),
+          pw.SizedBox(width: 6),
+          pw.Text(
+            t,
+            style: pw.TextStyle(
+              fontSize: 11,
+              fontWeight: pw.FontWeight.bold,
+              color: _ink,
+            ),
+          ),
+        ],
+      ),
+    );
 
     final boxes = <pw.Widget>[
       stat('Records', '${visits.length}'),
       stat('Paid', '$paidN', color: _green),
-      stat('Unpaid',
-          '$unpaidN${money && owed > 0 ? ' (${_php(owed)})' : ''}',
-          color: unpaidN > 0 ? _red : _ink),
+      stat(
+        'Unpaid',
+        '$unpaidN${money && owed > 0 ? ' (${_php(owed)})' : ''}',
+        color: unpaidN > 0 ? _red : _ink,
+      ),
       if (freeN > 0) stat('Exempt / subscribed', '$freeN'),
       if (money) stat('Earned', _php(earned)),
     ];
@@ -520,7 +582,8 @@ class _AllDataPageState extends State<AllDataPage> {
     for (final d in allDays) {
       final l = days[d] ?? const <Visit>[];
       int c(String s) => l.where((v) => status[v.id] == s).length;
-      final e = l.fold<double>(0, (a, v) => a + v.amount) +
+      final e =
+          l.fold<double>(0, (a, v) => a + v.amount) +
           (subs[d] ?? 0.0) +
           (adv[d] ?? 0.0);
       dayRows.add([
@@ -549,24 +612,34 @@ class _AllDataPageState extends State<AllDataPage> {
       _Col('Type', 1.9, false, (v) => kVehicleTypes[v.vtype] ?? 'Car'),
       if (_p.scanTime) _Col('In', 1.2, false, (v) => hm(v.scanAt)),
       if (isHours) ...[
-        _Col('Out', 1.2, false,
-            (v) => v.paidAt != null && v.paidUntil > 0 ? hm(v.paidAt!) : '-'),
         _Col(
-            'Time',
-            1.6,
-            false,
-            (v) => v.paidAt != null && v.paidUntil > 0
-                ? minText(((v.paidAt! - v.scanAt) / 60000)
-                    .ceil()
-                    .clamp(1, 1 << 30)
-                    .toInt())
-                : '-'),
+          'Out',
+          1.2,
+          false,
+          (v) => v.paidAt != null && v.paidUntil > 0 ? hm(v.paidAt!) : '-',
+        ),
+        _Col(
+          'Time',
+          1.6,
+          false,
+          (v) => v.paidAt != null && v.paidUntil > 0
+              ? minText(
+                  ((v.paidAt! - v.scanAt) / 60000)
+                      .ceil()
+                      .clamp(1, 1 << 30)
+                      .toInt(),
+                )
+              : '-',
+        ),
       ] else if (_p.paidTime)
-        _Col('Paid at', 1.3, false,
-            (v) => v.paidAt != null ? hm(v.paidAt!) : '-'),
+        _Col(
+          'Paid at',
+          1.3,
+          false,
+          (v) => v.paidAt != null ? hm(v.paidAt!) : '-',
+        ),
       if (money)
-        _Col('Amount', 1.5, true,
-            (v) => v.amount > 0 ? _num(v.amount) : '-'),
+        _Col('Amount', 1.5, true, (v) => v.amount > 0 ? _num(v.amount) : '-'),
       _Col('Status', 2.0, false, (v) => status[v.id]!),
     ];
     final recRows = [
@@ -578,119 +651,160 @@ class _AllDataPageState extends State<AllDataPage> {
       title: '${logo == null ? _p.name : 'ParkIT'} report - $label',
       author: logo == null ? _p.name : 'ParkIT',
     );
-    doc.addPage(pw.MultiPage(
-      pageTheme: pw.PageTheme(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
-      ),
-      header: (_) => pw.Container(
-        margin: const pw.EdgeInsets.only(bottom: 14),
-        padding: const pw.EdgeInsets.only(bottom: 8),
-        decoration: pw.BoxDecoration(
-          border: pw.Border(bottom: pw.BorderSide(color: _amber, width: 2)),
+    doc.addPage(
+      pw.MultiPage(
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
         ),
-        child: pw.Row(
-          crossAxisAlignment: pw.CrossAxisAlignment.center,
-          children: [
-            if (logo != null) ...[
-              pw.Image(logo, width: 34, height: 34),
-              pw.SizedBox(width: 8),
-            ],
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(logo != null ? 'ParkIT' : _p.name,
-                    style: pw.TextStyle(
-                        fontSize: 18,
-                        fontWeight: pw.FontWeight.bold,
-                        color: _ink)),
-                pw.Text('PARKING REPORT',
-                    style: pw.TextStyle(
-                        fontSize: 7, color: _grey, letterSpacing: 1)),
+        header: (_) => pw.Container(
+          margin: const pw.EdgeInsets.only(bottom: 14),
+          padding: const pw.EdgeInsets.only(bottom: 8),
+          decoration: pw.BoxDecoration(
+            border: pw.Border(bottom: pw.BorderSide(color: _amber, width: 2)),
+          ),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              if (logo != null) ...[
+                pw.Image(logo, width: 34, height: 34),
+                pw.SizedBox(width: 8),
               ],
-            ),
-            pw.Spacer(),
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
-              children: [
-                if (logo != null)
-                  pw.Text(_p.name,
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    logo != null ? 'ParkIT' : _p.name,
+                    style: pw.TextStyle(
+                      fontSize: 18,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _ink,
+                    ),
+                  ),
+                  pw.Text(
+                    'PARKING REPORT',
+                    style: pw.TextStyle(
+                      fontSize: 7,
+                      color: _grey,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ],
+              ),
+              pw.Spacer(),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  if (logo != null)
+                    pw.Text(
+                      _p.name,
                       style: pw.TextStyle(
-                          fontSize: 11,
-                          fontWeight: pw.FontWeight.bold,
-                          color: _ink)),
-                pw.Text(label,
+                        fontSize: 11,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _ink,
+                      ),
+                    ),
+                  pw.Text(
+                    label,
                     style: pw.TextStyle(
-                        fontSize: logo != null ? 9 : 11, color: _grey)),
+                      fontSize: logo != null ? 9 : 11,
+                      color: _grey,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        footer: (c) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 8),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                'Generated ${_stamp()}',
+                style: pw.TextStyle(fontSize: 8, color: _grey),
+              ),
+              pw.Text(
+                'Page ${c.pageNumber} of ${c.pagesCount}',
+                style: pw.TextStyle(fontSize: 8, color: _grey),
+              ),
+            ],
+          ),
+        ),
+        build: (_) => [
+          pw.Text(
+            label,
+            style: pw.TextStyle(
+              fontSize: 22,
+              fontWeight: pw.FontWeight.bold,
+              color: _ink,
+            ),
+          ),
+          pw.SizedBox(height: 2),
+          pw.Text(
+            '${visits.length} records on ${days.length} day${days.length == 1 ? '' : 's'}',
+            style: pw.TextStyle(fontSize: 10, color: _grey),
+          ),
+          pw.SizedBox(height: 12),
+          pw.Row(
+            children: [
+              for (var i = 0; i < boxes.length; i++) ...[
+                if (i > 0) pw.SizedBox(width: 8),
+                boxes[i],
               ],
+            ],
+          ),
+          if (money && breakdown.length > 2) ...[
+            heading('Earnings'),
+            pw.SizedBox(
+              width: 260,
+              child: _grid(
+                ['Source', 'PHP'],
+                [3, 1.5],
+                [false, true],
+                breakdown,
+                total: true,
+              ),
             ),
           ],
-        ),
-      ),
-      footer: (c) => pw.Padding(
-        padding: const pw.EdgeInsets.only(top: 8),
-        child: pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
-            pw.Text('Generated ${_stamp()}',
-                style: pw.TextStyle(fontSize: 8, color: _grey)),
-            pw.Text('Page ${c.pageNumber} of ${c.pagesCount}',
-                style: pw.TextStyle(fontSize: 8, color: _grey)),
+          if (typeRows.length > 1) ...[
+            heading('By vehicle type'),
+            _grid(
+              ['Vehicle type', 'Records', if (money) 'PHP'],
+              [3, 1.5, if (money) 1.5],
+              [false, true, if (money) true],
+              typeRows,
+            ),
           ],
-        ),
-      ),
-      build: (_) => [
-        pw.Text(label,
-            style: pw.TextStyle(
-                fontSize: 22, fontWeight: pw.FontWeight.bold, color: _ink)),
-        pw.SizedBox(height: 2),
-        pw.Text(
-            '${visits.length} records on ${days.length} day${days.length == 1 ? '' : 's'}',
-            style: pw.TextStyle(fontSize: 10, color: _grey)),
-        pw.SizedBox(height: 12),
-        pw.Row(children: [
-          for (var i = 0; i < boxes.length; i++) ...[
-            if (i > 0) pw.SizedBox(width: 8),
-            boxes[i],
+          if (allDays.length > 1) ...[
+            heading('Daily summary'),
+            _grid(
+              [
+                'Date',
+                'Records',
+                'Paid',
+                'Unpaid',
+                'Exempt/Sub',
+                if (money) 'PHP',
+              ],
+              [2.4, 1.2, 1, 1, 1.4, if (money) 1.6],
+              [false, true, true, true, true, if (money) true],
+              dayRows,
+              total: true,
+            ),
           ],
-        ]),
-        if (money && breakdown.length > 2) ...[
-          heading('Earnings'),
-          pw.SizedBox(
-            width: 260,
-            child: _grid(['Source', 'PHP'], [3, 1.5], [false, true], breakdown,
-                total: true),
-          ),
-        ],
-        if (typeRows.length > 1) ...[
-          heading('By vehicle type'),
+          heading('Records'),
           _grid(
-            ['Vehicle type', 'Records', if (money) 'PHP'],
-            [3, 1.5, if (money) 1.5],
-            [false, true, if (money) true],
-            typeRows,
+            [for (final c in cols) c.head],
+            [for (final c in cols) c.flex],
+            [for (final c in cols) c.right],
+            recRows,
+            statusCol: cols.indexWhere((c) => c.head == 'Status'),
           ),
         ],
-        if (allDays.length > 1) ...[
-          heading('Daily summary'),
-          _grid(
-            ['Date', 'Records', 'Paid', 'Unpaid', 'Exempt/Sub', if (money) 'PHP'],
-            [2.4, 1.2, 1, 1, 1.4, if (money) 1.6],
-            [false, true, true, true, true, if (money) true],
-            dayRows,
-            total: true,
-          ),
-        ],
-        heading('Records'),
-        _grid(
-          [for (final c in cols) c.head],
-          [for (final c in cols) c.flex],
-          [for (final c in cols) c.right],
-          recRows,
-          statusCol: cols.indexWhere((c) => c.head == 'Status'),
-        ),
-      ],
-    ));
+      ),
+    );
     return doc;
   }
 
@@ -707,17 +821,17 @@ class _AllDataPageState extends State<AllDataPage> {
           content: TextField(
             controller: c,
             autofocus: true,
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-                labelText: 'Custom amount ₱ (0 = free)',
-                hintText:
-                    'Empty = ₱${dueNow(_p, v).toStringAsFixed(0)}'),
+              labelText: 'Custom amount ₱ (0 = free)',
+              hintText: 'Empty = ₱${dueNow(_p, v).toStringAsFixed(0)}',
+            ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(d),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(d),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
               onPressed: () {
                 final s = c.text.trim();
@@ -733,13 +847,17 @@ class _AllDataPageState extends State<AllDataPage> {
       if (t == null) return;
       if (t.isNotEmpty) price = double.parse(t);
     }
-    await AppDb.instance.pay(v, price: price);
+    if (!mounted || !_p.canPay) return;
+    await collect(context, _p, v, price: price);
     await _load();
   }
 
   Future<void> _editAmount(Visit v) async {
     final c = TextEditingController(
-        text: v.amount.toStringAsFixed(v.amount == v.amount.roundToDouble() ? 0 : 2));
+      text: v.amount.toStringAsFixed(
+        v.amount == v.amount.roundToDouble() ? 0 : 2,
+      ),
+    );
     final x = await showDialog<double>(
       context: context,
       builder: (d) => AlertDialog(
@@ -752,7 +870,9 @@ class _AllDataPageState extends State<AllDataPage> {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () {
               final n = double.tryParse(c.text.trim());
@@ -779,7 +899,8 @@ class _AllDataPageState extends State<AllDataPage> {
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(d, e),
                 child: Text(
-                    '${e.name} · ₱${e.price == e.price.truncateToDouble() ? e.price.toInt() : e.price}'),
+                  '${e.name} · ₱${e.price == e.price.truncateToDouble() ? e.price.toInt() : e.price}',
+                ),
               ),
           ],
         ),
@@ -795,14 +916,14 @@ class _AllDataPageState extends State<AllDataPage> {
           content: TextField(
             controller: c,
             autofocus: true,
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(labelText: 'Amount ₱'),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(d),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(d),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
               onPressed: () {
                 final n = double.tryParse(c.text.trim());
@@ -839,14 +960,16 @@ class _AllDataPageState extends State<AllDataPage> {
 
   Future<void> _pickTime() async {
     final a = await showTimePicker(
-        context: context,
-        initialTime: _from ?? const TimeOfDay(hour: 0, minute: 0),
-        helpText: 'From');
+      context: context,
+      initialTime: _from ?? const TimeOfDay(hour: 0, minute: 0),
+      helpText: 'From',
+    );
     if (a == null || !mounted) return;
     final b = await showTimePicker(
-        context: context,
-        initialTime: _to ?? const TimeOfDay(hour: 23, minute: 59),
-        helpText: 'To');
+      context: context,
+      initialTime: _to ?? const TimeOfDay(hour: 23, minute: 59),
+      helpText: 'To',
+    );
     if (b == null) return;
     _from = a;
     _to = b;
@@ -861,7 +984,9 @@ class _AllDataPageState extends State<AllDataPage> {
           children: [
             for (final e in opts.entries)
               SimpleDialogOption(
-                  onPressed: () => Navigator.pop(c, e.key), child: e.value),
+                onPressed: () => Navigator.pop(c, e.key),
+                child: e.value,
+              ),
           ],
         ),
       );
@@ -869,11 +994,13 @@ class _AllDataPageState extends State<AllDataPage> {
   Future<void> _pickType() async {
     final r = await _choose('Vehicle type', {
       for (final e in kVehicleTypes.entries)
-        e.key: Row(children: [
-          Icon(kVehicleIcons[e.key]),
-          const SizedBox(width: 12),
-          Text(e.value),
-        ]),
+        e.key: Row(
+          children: [
+            Icon(kVehicleIcons[e.key]),
+            const SizedBox(width: 12),
+            Text(e.value),
+          ],
+        ),
     });
     if (r == null) return;
     _type = r;
@@ -882,17 +1009,15 @@ class _AllDataPageState extends State<AllDataPage> {
 
   Future<void> _pickColor() async {
     final r = await _choose('Color', {
-      '': Row(children: [
-        colorDot(null),
-        const SizedBox(width: 12),
-        const Text('No color'),
-      ]),
-      for (final k in kVehicleColors.keys)
-        k: Row(children: [
-          colorDot(k),
+      '': Row(
+        children: [
+          colorDot(null),
           const SizedBox(width: 12),
-          Text(k),
-        ]),
+          const Text('No color'),
+        ],
+      ),
+      for (final k in kVehicleColors.keys)
+        k: Row(children: [colorDot(k), const SizedBox(width: 12), Text(k)]),
     });
     if (r == null) return;
     _color = r;
@@ -905,7 +1030,8 @@ class _AllDataPageState extends State<AllDataPage> {
       context: context,
       builder: (d) => AlertDialog(
         title: Text(
-            'Note · ${_noteDay == AppDb.instance.today() ? 'Today' : _noteDay}'),
+          'Note · ${_noteDay == AppDb.instance.today() ? 'Today' : _noteDay}',
+        ),
         content: TextField(
           controller: c,
           autofocus: true,
@@ -917,10 +1043,13 @@ class _AllDataPageState extends State<AllDataPage> {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(d, c.text.trim()),
-              child: const Text('Save')),
+            onPressed: () => Navigator.pop(d, c.text.trim()),
+            child: const Text('Save'),
+          ),
         ],
       ),
     );
@@ -941,7 +1070,8 @@ class _AllDataPageState extends State<AllDataPage> {
       context: context,
       builder: (d) => AlertDialog(
         title: Text(
-            'Expense · ${_noteDay == AppDb.instance.today() ? 'Today' : _noteDay}'),
+          'Expense · ${_noteDay == AppDb.instance.today() ? 'Today' : _noteDay}',
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -954,22 +1084,25 @@ class _AllDataPageState extends State<AllDataPage> {
             ),
             TextField(
               controller: a,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: const InputDecoration(labelText: 'Amount ₱'),
             ),
           ],
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(d, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () {
               final v = double.tryParse(a.text.trim());
               if (n.text.trim().isEmpty || v == null || v <= 0) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Enter a name and an amount')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Enter a name and an amount')),
+                );
                 return;
               }
               Navigator.pop(d, true);
@@ -980,8 +1113,11 @@ class _AllDataPageState extends State<AllDataPage> {
       ),
     );
     if (ok != true) return;
-    await AppDb.instance
-        .addDayExpense(_noteDay, n.text.trim(), double.parse(a.text.trim()));
+    await AppDb.instance.addDayExpense(
+      _noteDay,
+      n.text.trim(),
+      double.parse(a.text.trim()),
+    );
     await _load();
   }
 
@@ -994,23 +1130,29 @@ class _AllDataPageState extends State<AllDataPage> {
     if (!_p.revenue || !_p.dayExp || _p.isJoin) {
       return const SizedBox.shrink();
     }
-    final total =
-        _exp.fold<double>(0, (s, r) => s + (r['amount'] as num).toDouble());
+    final total = _exp.fold<double>(
+      0,
+      (s, r) => s + (r['amount'] as num).toDouble(),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            Text('Expenses · ₱${total.toStringAsFixed(0)}',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: _addExpense,
-              icon: const Icon(Icons.add),
-              label: const Text('Add expense'),
-            ),
-          ]),
+          Row(
+            children: [
+              Text(
+                'Expenses · ₱${total.toStringAsFixed(0)}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: _addExpense,
+                icon: const Icon(Icons.add),
+                label: const Text('Add expense'),
+              ),
+            ],
+          ),
           if (_exp.isNotEmpty)
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 150),
@@ -1025,8 +1167,7 @@ class _AllDataPageState extends State<AllDataPage> {
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                              '₱${(r['amount'] as num).toStringAsFixed(0)}'),
+                          Text('₱${(r['amount'] as num).toStringAsFixed(0)}'),
                           IconButton(
                             icon: const Icon(Icons.delete_outline),
                             onPressed: () => _delExpense(r['id'] as int),
@@ -1043,41 +1184,49 @@ class _AllDataPageState extends State<AllDataPage> {
   }
 
   Widget _notesBox() => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Row(children: [
-              Text('Notes (${_notes.length})',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: _addNote,
-                icon: const Icon(Icons.add),
-                label: const Text('Add note'),
-              ),
-            ]),
-            if (_notes.isNotEmpty)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 220),
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final n in _notes)
-                      NoteTile(
-                        key: ValueKey(n['id']),
-                        note: n,
-                        onResolve: () => _resolveNote(n['id'] as int),
-                      ),
-                  ],
-                ),
-              ),
+            Text(
+              'Notes (${_notes.length})',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: _addNote,
+              icon: const Icon(Icons.add),
+              label: const Text('Add note'),
+            ),
           ],
         ),
-      );
+        if (_notes.isNotEmpty)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final n in _notes)
+                  NoteTile(
+                    key: ValueKey(n['id']),
+                    note: n,
+                    onResolve: () => _resolveNote(n['id'] as int),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
 
-  Widget _chip(String label, bool active, VoidCallback onTap,
-      {VoidCallback? onClear}) {
+  Widget _chip(
+    String label,
+    bool active,
+    VoidCallback onTap, {
+    VoidCallback? onClear,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: InputChip(
@@ -1094,33 +1243,36 @@ class _AllDataPageState extends State<AllDataPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text('All data (${_rows.length})'),
-        actions: _p.isJoin ? [] : [
-          IconButton(
-            icon: const Icon(Icons.bar_chart),
-            tooltip: 'Statistics',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => StatsPage(
-                    profile: _p,
-                    day: _unpaid ? AppDb.instance.today() : _day),
-              ),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.directions_car),
-            tooltip: 'Vehicles',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const VehiclesPage()),
-            ).then((_) => setState(() {})),
-          ),
-          IconButton(
-            icon: const Icon(Icons.picture_as_pdf),
-            tooltip: 'Export PDF',
-            onPressed: _exportPdf,
-          ),
-        ],
+        actions: _p.isJoin || _p.simple
+            ? []
+            : [
+                IconButton(
+                  icon: const Icon(Icons.bar_chart),
+                  tooltip: 'Statistics',
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => StatsPage(
+                        profile: _p,
+                        day: _unpaid ? AppDb.instance.today() : _day,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.directions_car),
+                  tooltip: 'Vehicles',
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const VehiclesPage()),
+                  ).then((_) => setState(() {})),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.picture_as_pdf),
+                  tooltip: 'Export PDF',
+                  onPressed: _exportPdf,
+                ),
+              ],
       ),
       body: Column(
         children: [
@@ -1145,7 +1297,11 @@ class _AllDataPageState extends State<AllDataPage> {
             child: Row(
               children: [
                 _chip(
-                  (_unpaid && !_p.isJoin) ? 'All days' : _day == AppDb.instance.today() ? 'Today' : _day,
+                  (_unpaid && !_p.isJoin)
+                      ? 'All days'
+                      : _day == AppDb.instance.today()
+                      ? 'Today'
+                      : _day,
                   true,
                   _pickDay,
                 ),
@@ -1158,7 +1314,11 @@ class _AllDataPageState extends State<AllDataPage> {
                     _load();
                   },
                 ),
-                _chip('Unpaid', _unpaid, () { _unpaid = !_unpaid; _load(); }),
+                if (!_p.simple)
+                  _chip('Unpaid', _unpaid, () {
+                    _unpaid = !_unpaid;
+                    _load();
+                  }),
                 if (_p.scanTime)
                   _chip(
                     _from == null
@@ -1187,7 +1347,7 @@ class _AllDataPageState extends State<AllDataPage> {
               ],
             ),
           ),
-          if (_p.notesOn) _notesBox(),
+          if (_p.notesOn && !_p.isJoin) _notesBox(),
           _expBox(),
           Expanded(
             child: _rows.isEmpty
@@ -1198,22 +1358,36 @@ class _AllDataPageState extends State<AllDataPage> {
                       final v = _rows[i];
                       return ListTile(
                         title: Text(v.plate),
-                        onTap: (!_p.isJoin &&
+                        onTap:
+                            (!_p.simple &&
+                                !_p.usesCheckout &&
+                                !_p.isJoin &&
                                 _p.hasPrice &&
                                 (v.paid ||
                                     (v.day != AppDb.instance.today() &&
                                         v.paidUntil > 0)))
                             ? () => _editAmount(v)
                             : null,
-                        subtitle: Text(_unpaid ? '${v.day}  ${visitInfo(v, _p)}' : visitInfo(v, _p)),
-                        trailing: (v.paid || (v.day != AppDb.instance.today() && v.paidUntil > 0))
+                        subtitle: Text(
+                          _unpaid
+                              ? '${v.day}  ${visitInfo(v, _p)}'
+                              : visitInfo(v, _p),
+                        ),
+                        trailing: !_p.canPay
+                            ? null
+                            : (v.paid ||
+                                  (v.day != AppDb.instance.today() &&
+                                      v.paidUntil > 0))
                             ? Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   if (_p.extraPay && _p.hasPrice)
                                     IconButton(
-                                      icon: const Icon(Icons.local_offer_outlined,
-                                          size: 18, color: Colors.black45),
+                                      icon: const Icon(
+                                        Icons.local_offer_outlined,
+                                        size: 18,
+                                        color: Colors.black45,
+                                      ),
                                       tooltip: 'Extra payment',
                                       visualDensity: VisualDensity.compact,
                                       onPressed: () => _extra(v),
@@ -1270,8 +1444,9 @@ class _NoteTileState extends State<NoteTile> {
                     Text(
                       n['text'] as String,
                       maxLines: _open ? null : 3,
-                      overflow:
-                          _open ? TextOverflow.visible : TextOverflow.ellipsis,
+                      overflow: _open
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
                       style: TextStyle(
                         decoration: done ? TextDecoration.lineThrough : null,
                         color: done ? Colors.black45 : null,
@@ -1281,7 +1456,10 @@ class _NoteTileState extends State<NoteTile> {
                     Text(
                       'Created ${_t(made)}'
                       '${done ? ' · Resolved ${_t(n['resolved_at'] as int)}' : ''}',
-                      style: const TextStyle(fontSize: 11, color: Colors.black54),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
                     ),
                   ],
                 ),

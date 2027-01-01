@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -6,20 +7,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'db.dart';
 import 'profile.dart';
+import 'settings.dart';
 
 class BackupFile {
   final DateTime at;
   final List<Map<String, dynamic>> slots;
   const BackupFile(this.at, this.slots);
 
-  List<String> get names =>
-      [for (final s in slots) (s['profile'] as Map)['name'] as String];
+  List<String> get names => [
+    for (final s in slots) (s['profile'] as Map)['name'] as String,
+  ];
 }
 
 class BackupService {
   static String _two(int n) => n.toString().padLeft(2, '0');
 
-  static Future<String> backup() async {
+  static Future<String?> daily() async {
+    if (!DevicePrefs.autoBackup) return null;
+    final lastDate = await last();
+    final now = DateTime.now();
+    if (lastDate != null &&
+        lastDate.year == now.year &&
+        lastDate.month == now.month &&
+        lastDate.day == now.day)
+      return null;
+    final status = await backup(automatic: true);
+    return status.startsWith('Backup failed') ? status : null;
+  }
+
+  static Future<String> backup({bool automatic = false}) async {
     try {
       final slots = <Map<String, dynamic>>[];
       for (var s = 1; s < 100; s++) {
@@ -34,20 +50,36 @@ class BackupService {
       }
       if (slots.isEmpty) return 'No profiles to back up';
       final now = DateTime.now();
-      final data = Uint8List.fromList(utf8.encode(jsonEncode({
-        'app': 'parkit',
-        'v': 1,
-        'at': now.millisecondsSinceEpoch,
-        'slots': slots,
-      })));
-      final path = await FilePicker.platform.saveFile(
-        dialogTitle: 'Save backup',
-        fileName:
-            'parkit_backup_${now.year}-${_two(now.month)}-${_two(now.day)}.json',
-        bytes: data,
-        type: FileType.any,
+      final data = Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'app': 'parkit',
+            'v': 1,
+            'at': now.millisecondsSinceEpoch,
+            'slots': slots,
+          }),
+        ),
       );
-      if (path == null) return 'Backup cancelled';
+      if (automatic) {
+        final ok = await DevicePrefs.native.invokeMethod<bool>('backup', {
+          'bytes': data,
+          'name': 'ParkIT-${now.millisecondsSinceEpoch}.json',
+        });
+        if (ok != true)
+          return 'Backup failed. Choose the folder again in General settings.';
+      } else {
+        final path = await FilePicker.platform.saveFile(
+          dialogTitle: 'Save backup',
+          fileName:
+              'parkit_backup_${now.year}-${_two(now.month)}-${_two(now.day)}.json',
+          bytes: data,
+          type: FileType.any,
+        );
+        if (path == null) return 'Backup cancelled';
+        if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+          await File(path).writeAsBytes(data, flush: true);
+        }
+      }
       final sp = await SharedPreferences.getInstance();
       await sp.setInt('last_backup', now.millisecondsSinceEpoch);
       await sp.remove('backup_snooze');
@@ -65,14 +97,16 @@ class BackupService {
 
   static Future<(BackupFile?, String?)> read() async {
     try {
-      final r = await FilePicker.platform
-          .pickFiles(type: FileType.any, withData: true);
+      final r = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        withData: true,
+      );
       final bytes = r?.files.single.bytes;
       if (bytes == null) return (null, null);
       final j = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
       if (j['app'] != 'parkit') return (null, 'Not a ParkIT backup file');
       final list = [
-        for (final e in (j['slots'] as List)) e as Map<String, dynamic>
+        for (final e in (j['slots'] as List)) e as Map<String, dynamic>,
       ];
       if (list.isEmpty) return (null, 'The backup is empty');
       for (final s in list) {
@@ -80,7 +114,7 @@ class BackupService {
       }
       return (
         BackupFile(DateTime.fromMillisecondsSinceEpoch(j['at'] as int), list),
-        null
+        null,
       );
     } catch (_) {
       return (null, 'Could not read this file');
@@ -91,7 +125,8 @@ class BackupService {
     for (final s in f.slots) {
       final slot = s['slot'] as int;
       await ProfileStore.save(
-          Profile.fromJson(s['profile'] as Map<String, dynamic>));
+        Profile.fromJson(s['profile'] as Map<String, dynamic>),
+      );
       final db = s['db'] as String?;
       if (db != null) {
         await AppDb.instance.restoreDb(slot, base64Decode(db));
