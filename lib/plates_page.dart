@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'package:flutter/material.dart';
 
 import 'plate.dart';
@@ -10,11 +12,11 @@ class PlatesPage extends StatefulWidget {
   final List<String>? exempt; // "PLATE" or "PLATE|yyyy-MM-dd"
   final Map<String, String>? watch; // plate -> reason
   const PlatesPage.exempt({super.key, required List<String> list})
-      : exempt = list,
-        watch = null;
+    : exempt = list,
+      watch = null;
   const PlatesPage.watch({super.key, required Map<String, String> map})
-      : watch = map,
-        exempt = null;
+    : watch = map,
+      exempt = null;
 
   @override
   State<PlatesPage> createState() => _PlatesPageState();
@@ -34,7 +36,11 @@ class _PlatesPageState extends State<PlatesPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(_watch ? 'Add watch plate' : 'Add exempt plate'),
+        title: Text(
+          _watch
+              ? tr('Add watch plate', 'Magdagdag ng babantayang plaka')
+              : tr('Add exempt plate', 'Magdagdag ng libreng plaka'),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -42,7 +48,7 @@ class _PlatesPageState extends State<PlatesPage> {
               controller: pc,
               autofocus: true,
               textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'Plate'),
+              decoration: InputDecoration(labelText: tr('Plate', 'Plaka')),
             ),
             if (!_watch)
               StatefulBuilder(
@@ -51,7 +57,7 @@ class _PlatesPageState extends State<PlatesPage> {
                   children: [
                     SlimSwitchTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Permanent'),
+                      title: Text(tr('Permanent', 'Permanente')),
                       value: perm,
                       onChanged: (v) => set(() => perm = v),
                     ),
@@ -75,18 +81,21 @@ class _PlatesPageState extends State<PlatesPage> {
             if (_watch)
               TextField(
                 controller: nc,
-                decoration:
-                    const InputDecoration(labelText: 'Reason (optional)'),
+                decoration: InputDecoration(
+                  labelText: tr('Reason (optional)', 'Dahilan (opsyonal)'),
+                ),
               ),
           ],
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(tr('Cancel', 'Kanselahin')),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Add')),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(tr('Add', 'Idagdag')),
+          ),
         ],
       ),
     );
@@ -110,17 +119,33 @@ class _PlatesPageState extends State<PlatesPage> {
     final empty = _watch ? wt!.isEmpty : ex!.isEmpty;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_watch ? 'Watch plates' : 'Exempt plates'),
+        title: Text(
+          _watch
+              ? tr('Watch plates', 'Mga plaka na babantayan')
+              : tr('Exempt plates', 'Mga libreng plaka'),
+        ),
         actions: [
           IconButton(
-              icon: const Icon(Icons.add), tooltip: 'Add', onPressed: _add),
+            icon: const Icon(Icons.add),
+            tooltip: tr('Add', 'Idagdag'),
+            onPressed: _add,
+          ),
         ],
       ),
       body: empty
           ? Center(
-              child: Text(_watch
-                  ? 'No watch plates yet. Tap + to add one.'
-                  : 'No exempt plates yet. Tap + to add one.'))
+              child: Text(
+                _watch
+                    ? tr(
+                        'No watch plates yet. Tap + to add one.',
+                        'Wala pang plaka. Pindutin ang + para magdagdag.',
+                      )
+                    : tr(
+                        'No exempt plates yet. Tap + to add one.',
+                        'Wala pang libreng plaka. Pindutin ang + para magdagdag.',
+                      ),
+              ),
+            )
           : ListView(
               children: [
                 if (_watch)
@@ -139,9 +164,11 @@ class _PlatesPageState extends State<PlatesPage> {
                     ListTile(
                       leading: const Icon(Icons.verified_user_outlined),
                       title: Text(p.split('|').first),
-                      subtitle: Text(p.contains('|')
-                          ? 'Until ${p.split('|')[1]}'
-                          : 'Permanent'),
+                      subtitle: Text(
+                        p.contains('|')
+                            ? 'Until ${p.split('|')[1]}'
+                            : 'Permanent',
+                      ),
                       trailing: IconButton(
                         icon: const Icon(Icons.delete_outline),
                         onPressed: () => setState(() => ex.remove(p)),

@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -35,13 +37,15 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     var unit = cur?.unit ?? 'month';
     final price = {
       for (final k in kVehicleTypes.keys)
-        k: TextEditingController(text: () {
-          final v = cur?.prices[k];
-          if (v == null) return '';
-          return v == v.truncateToDouble()
-              ? v.toInt().toString()
-              : v.toString();
-        }()),
+        k: TextEditingController(
+          text: () {
+            final v = cur?.prices[k];
+            if (v == null) return '';
+            return v == v.truncateToDouble()
+                ? v.toInt().toString()
+                : v.toString();
+          }(),
+        ),
     };
     final r = await showDialog<SubPlan>(
       context: context,
@@ -54,35 +58,48 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
               children: [
                 TextField(
                   controller: name,
-                  decoration:
-                      const InputDecoration(labelText: 'Name (optional)'),
+                  decoration: InputDecoration(
+                    labelText: tr('Name (optional)', 'Pangalan (opsyonal)'),
+                  ),
                 ),
                 TextField(
                   controller: len,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(labelText: 'Length'),
+                  decoration: InputDecoration(labelText: tr('Length', 'Tagal')),
                 ),
                 const SizedBox(height: 8),
                 SegmentedButton<String>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'day', label: Text('Days')),
-                    ButtonSegment(value: 'month', label: Text('Months')),
+                  segments: [
+                    ButtonSegment(
+                      value: 'day',
+                      label: Text(tr('Days', 'Araw')),
+                    ),
+                    ButtonSegment(
+                      value: 'month',
+                      label: Text(tr('Months', 'Buwan')),
+                    ),
                   ],
                   selected: {unit},
                   onSelectionChanged: (s) => setD(() => unit = s.first),
                 ),
                 const SizedBox(height: 12),
-                const Align(
+                Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('Price per vehicle type (empty = not offered)'),
+                  child: Text(
+                    tr(
+                      'Price per vehicle type (empty = not offered)',
+                      'Presyo kada uri ng sasakyan (blangko kung wala)',
+                    ),
+                  ),
                 ),
                 for (final e in kVehicleTypes.entries)
                   TextField(
                     controller: price[e.key],
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: InputDecoration(labelText: '${e.value} ₱'),
                   ),
               ],
@@ -90,8 +107,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(d),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(d),
+              child: Text(tr('Cancel', 'Kanselahin')),
+            ),
             FilledButton(
               onPressed: () {
                 final m = int.tryParse(len.text.trim()) ?? 0;
@@ -101,14 +119,24 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                       e.key: double.parse(e.value.text.trim()),
                 };
                 if (m < 1 || m > (unit == 'day' ? 3650 : 120) || pr.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('Enter the length and at least one price')));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        tr(
+                          'Enter the length and at least one price',
+                          'Ilagay ang tagal at kahit isang presyo',
+                        ),
+                      ),
+                    ),
+                  );
                   return;
                 }
-                Navigator.pop(d,
-                    SubPlan(name: name.text.trim(), n: m, unit: unit, prices: pr));
+                Navigator.pop(
+                  d,
+                  SubPlan(name: name.text.trim(), n: m, unit: unit, prices: pr),
+                );
               },
-              child: const Text('Save'),
+              child: Text(tr('Save', 'I-save')),
             ),
           ],
         ),
@@ -129,16 +157,24 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Subscriptions'),
+        title: Text(tr('Subscriptions', 'Mga suskripsiyon')),
         actions: [
           IconButton(
-              icon: const Icon(Icons.add),
-              tooltip: 'Add',
-              onPressed: () => _edit(null)),
+            icon: const Icon(Icons.add),
+            tooltip: tr('Add', 'Idagdag'),
+            onPressed: () => _edit(null),
+          ),
         ],
       ),
       body: _l.isEmpty
-          ? const Center(child: Text('No subscriptions yet. Tap + to add one.'))
+          ? Center(
+              child: Text(
+                tr(
+                  'No subscriptions yet. Tap + to add one.',
+                  'Wala pang suskripsiyon. Pindutin ang + para magdagdag.',
+                ),
+              ),
+            )
           : ListView(
               children: [
                 for (var i = 0; i < _l.length; i++)

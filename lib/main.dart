@@ -88,54 +88,59 @@ class ParkingApp extends StatelessWidget {
           'light' => ThemeMode.light,
           _ => ThemeMode.system,
         },
-        darkTheme: ThemeData(
-          colorSchemeSeed: const Color(0xff387fba),
-          brightness: Brightness.dark,
-          inputDecorationTheme: const InputDecorationTheme(
-            border: OutlineInputBorder(),
-          ),
-          useMaterial3: true,
-        ),
+        darkTheme: DevicePrefs.outdoor
+            ? _outdoorTheme(Brightness.dark)
+            : ThemeData(
+                colorSchemeSeed: const Color(0xff387fba),
+                brightness: Brightness.dark,
+                inputDecorationTheme: const InputDecorationTheme(
+                  border: OutlineInputBorder(),
+                ),
+                useMaterial3: true,
+              ),
         title: 'ParkIT',
-        theme: ThemeData(
-          colorSchemeSeed: const Color(0xff075c71),
-          scaffoldBackgroundColor: const Color(0xfff5f8fa),
-          inputDecorationTheme: const InputDecorationTheme(
-            border: OutlineInputBorder(),
-          ),
-          cardTheme: const CardThemeData(
-            elevation: 0,
-            margin: EdgeInsets.symmetric(vertical: 5),
-          ),
-          useMaterial3: true,
-          // slimmer rows for every switch / list tile
-          listTileTheme: const ListTileThemeData(
-            visualDensity: VisualDensity(vertical: -2),
-          ),
-          switchTheme: const SwitchThemeData(
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ),
+        theme: DevicePrefs.outdoor
+            ? _outdoorTheme(Brightness.light)
+            : ThemeData(
+                colorSchemeSeed: const Color(0xff075c71),
+                scaffoldBackgroundColor: const Color(0xfff5f8fa),
+                inputDecorationTheme: const InputDecorationTheme(
+                  border: OutlineInputBorder(),
+                ),
+                cardTheme: const CardThemeData(
+                  elevation: 0,
+                  margin: EdgeInsets.symmetric(vertical: 5),
+                ),
+                useMaterial3: true,
+                // slimmer rows for every switch / list tile
+                listTileTheme: const ListTileThemeData(
+                  visualDensity: VisualDensity(vertical: -2),
+                ),
+                switchTheme: const SwitchThemeData(
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
         builder: (context, child) => ValueListenableBuilder<double>(
           valueListenable: UiScale.value,
           builder: (context, choice, _) {
             final mq = MediaQuery.of(context);
-            const designW = 430.0; // layout width the app is designed for
-            final base = mq.size.width < designW
-                ? mq.size.width / designW
-                : 1.0;
-            final s = base * choice; // choice = multiplier on top of Auto
+            final safeWidth = mq.size.width - mq.padding.horizontal;
+            final s = UiScale.fit(safeWidth, choice);
             final data = mq.copyWith(
               size: Size(mq.size.width / s, mq.size.height / s),
               padding: mq.padding / s,
               viewPadding: mq.viewPadding / s,
               viewInsets: mq.viewInsets / s,
+              systemGestureInsets: mq.systemGestureInsets / s,
               textScaler: mq.textScaler.clamp(
                 minScaleFactor: 0.9,
                 maxScaleFactor: 1.1,
               ),
             );
-            final app = MediaQuery(data: data, child: child!);
+            final app = MediaQuery(
+              data: data,
+              child: SafeArea(top: false, bottom: false, child: child!),
+            );
             if (s == 1.0) return app;
             return ClipRect(
               child: OverflowBox(
@@ -162,6 +167,23 @@ class ParkingApp extends StatelessWidget {
     );
   }
 }
+
+ThemeData _outdoorTheme(Brightness brightness) => ThemeData(
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: const Color(0xff075c71),
+    brightness: brightness,
+    contrastLevel: 1,
+  ),
+  visualDensity: VisualDensity.comfortable.copyWith(vertical: 1, horizontal: 0),
+  materialTapTargetSize: MaterialTapTargetSize.padded,
+  filledButtonTheme: const FilledButtonThemeData(
+    style: ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(64, 52))),
+  ),
+  inputDecorationTheme: const InputDecorationTheme(
+    border: OutlineInputBorder(),
+  ),
+  listTileTheme: const ListTileThemeData(minVerticalPadding: 12),
+);
 
 class ModePage extends StatelessWidget {
   const ModePage({super.key});
@@ -259,6 +281,50 @@ class ModePage extends StatelessWidget {
                     tr('Parking made simple', 'Madaling pagtatala ng sasakyan'),
                   ),
                   const SizedBox(height: 32),
+                  if (DevicePrefs.favorite > 0)
+                    FutureBuilder<Profile?>(
+                      future: ProfileStore.load(DevicePrefs.favorite),
+                      builder: (c, s) {
+                        final profile = s.data;
+                        if (profile == null ||
+                            profile.isJoin ||
+                            profile.slot != DevicePrefs.favorite)
+                          return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: FilledButton.icon(
+                            icon: const Icon(Icons.star),
+                            label: Text(
+                              '${tr("Open", "Buksan")} · ${profile.name}',
+                            ),
+                            onPressed: () async {
+                              final p = await ProfileStore.load(profile.slot);
+                              if (!c.mounted ||
+                                  p == null ||
+                                  p.isJoin ||
+                                  p.name != profile.name ||
+                                  p.slot != profile.slot ||
+                                  ModalRoute.of(c)?.isCurrent != true)
+                                return;
+                              await ModeStore.saveSlot(p.slot);
+                              await AppDb.instance.use(p);
+                              if (c.mounted &&
+                                  ModalRoute.of(c)?.isCurrent == true) {
+                                Navigator.push(
+                                  c,
+                                  MaterialPageRoute(
+                                    builder: (_) => HomePage(
+                                      mode: AppMode.host,
+                                      profile: p,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        );
+                      },
+                    ),
                   action(
                     Icons.qr_code_scanner,
                     tr('Host', 'Pangunahing telepono'),
@@ -339,6 +405,9 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  int _pending = 0;
+  int? _undoId;
+  bool get _easy => _p.simple && _p.on('easy');
   TodaySummary _today = const TodaySummary();
   final _reloadPlates = ValueNotifier<int>(0);
   bool _camOn = false;
@@ -390,6 +459,7 @@ class _HomePageState extends State<HomePage> {
 
   void _onSync() {
     if (mounted) {
+      _undoId = null;
       _reloadPlates.value++;
       _refresh();
     }
@@ -400,16 +470,21 @@ class _HomePageState extends State<HomePage> {
     final r = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('Allow "$name"?'),
-        content: const Text('This device wants to sync with this profile.'),
+        title: Text(tr('Allow "$name"?', 'Payagan si "$name"?')),
+        content: Text(
+          tr(
+            'This device wants to sync with this profile.',
+            'Gustong mag-sync ng teleponong ito sa profile na ito.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Deny'),
+            child: Text(tr('Deny', 'Tanggihan')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('Allow'),
+            child: Text(tr('Allow', 'Payagan')),
           ),
         ],
       ),
@@ -426,38 +501,48 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _syncNow() async {
-    _toast('Looking for the host...');
+    _toast(tr('Looking for the host...', 'Hinahanap ang Host…'));
     final ok = await SyncService.instance.syncNow();
     if (!mounted) return;
-    _toast(ok ? 'Synced' : SyncService.instance.status.value);
+    _toast(
+      ok ? tr('Synced', 'Nai-sync na') : SyncService.instance.status.value,
+    );
   }
 
   Future<void> _endSync() async {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('End sync?'),
-        content: const Text(
-          'The host must be nearby. Your scans and paid marks are sent to it, then this phone is disconnected and its data removed.',
+        title: Text(tr('End sync?', 'Tapusin ang sync?')),
+        content: Text(
+          tr(
+            'The host must be nearby. Your scans and paid marks are sent to it, then this phone is disconnected and its data removed.',
+            'Kailangang malapit ang Host. Ipapadala ang mga scan at bayad, saka puputulin ang koneksyon at buburahin ang kopya sa teleponong ito.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('End sync'),
+            child: Text(tr('End sync', 'Tapusin ang sync')),
           ),
         ],
       ),
     );
     if (yes != true || !mounted) return;
-    _toast('Looking for the host...');
+    _toast(tr('Looking for the host...', 'Hinahanap ang Host…'));
     final ok = await SyncService.instance.endSync();
     if (!mounted) return;
     if (!ok) {
-      _toast('Host not reachable. Sync not ended.');
+      _toast(
+        tr(
+          'Host not reachable. Sync not ended.',
+          'Hindi maabot ang Host. Hindi natapos ang sync.',
+        ),
+      );
       return;
     }
     Navigator.pushAndRemoveUntil(
@@ -475,7 +560,14 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _refresh() async {
     final list = await AppDb.instance.todaySummary();
-    if (mounted) setState(() => _today = list);
+    final pending = _p.on('connection') && _p.isJoin
+        ? await AppDb.instance.pendingCount()
+        : 0;
+    if (mounted)
+      setState(() {
+        _today = list;
+        _pending = pending;
+      });
   }
 
   void _toast(String msg) =>
@@ -487,7 +579,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _scan() async {
     final plate = normalizePlate(_ctrl.text);
     if (plate.isEmpty) {
-      _toast('Enter a plate number');
+      _toast(tr('Enter a plate number', 'Ilagay ang plaka'));
       return;
     }
     await _record(plate, [], manual: true);
@@ -509,29 +601,39 @@ class _HomePageState extends State<HomePage> {
     final r = await showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
-        title: Text('${out ? 'Time out' : 'Time in again'} · ${v.plate}'),
+        title: Text(
+          '${out ? tr('Time out', 'Oras ng labas') : tr('Time in again', 'Muling pagpasok')} · ${v.plate}',
+        ),
         content: Text(
           out
-              ? 'In ${hm(v.scanAt)} · ${minText(mins)}'
-                    '${_p.hasPrice ? '\nFee ₱${fee.toStringAsFixed(0)}' : ''}'
-              : 'Already out at ${hm(v.paidAt!)}.',
+              ? '${tr("In", "Pasok")} ${hm(v.scanAt)} · ${minText(mins)}'
+                    '${_p.hasPrice ? '\n${tr("Fee", "Singil")} ₱${fee.toStringAsFixed(0)}' : ''}'
+              : tr(
+                  'Already out at ${hm(v.paidAt!)}.',
+                  'Lumabas na noong ${hm(v.paidAt!)}.',
+                ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           if (out && _p.customPay && _p.hasPrice)
             TextButton(
               onPressed: () => Navigator.pop(d, 'custom'),
-              child: const Text('Custom'),
+              child: Text(tr('Custom', 'Sariling halaga')),
             ),
           FilledButton(
             onPressed: () => Navigator.pop(d, out ? 'out' : 'in'),
             child: Text(
               out
-                  ? (_p.hasPrice ? 'Out ₱${fee.toStringAsFixed(0)}' : 'Out')
-                  : 'In again',
+                  ? (_p.hasPrice
+                        ? tr(
+                            'Out ₱${fee.toStringAsFixed(0)}',
+                            'Labas ₱${fee.toStringAsFixed(0)}',
+                          )
+                        : tr('Out', 'Labas'))
+                  : tr('In again', 'Pumasok muli'),
             ),
           ),
         ],
@@ -556,12 +658,12 @@ class _HomePageState extends State<HomePage> {
   void _feedback(Visit v) {
     if (_p.on('voice')) {
       final warning = _p.watchNote(v.plate) != null
-          ? 'Watch plate'
+          ? tr('Watch plate', 'Binabantayang plaka')
           : _p.simple
-          ? 'Recorded'
+          ? tr('Recorded', 'Naitala')
           : v.paid
-          ? 'Paid'
-          : 'Unpaid';
+          ? tr('Paid', 'Bayad')
+          : tr('Unpaid', 'Hindi bayad');
       DevicePrefs.native
           .invokeMethod<void>(
             'speak',
@@ -600,8 +702,10 @@ class _HomePageState extends State<HomePage> {
       _focus.unfocus();
       final db = AppDb.instance;
       if (_p.isJoin) SyncService.instance.resetAuto();
+      final raw = plate;
+      final previous = manual ? null : await db.correctionFor(raw);
       final known = manual ? <String>{} : await db.savedReadings(plate, alts);
-      final choices = <String>{plate, ...known, ...alts};
+      final choices = <String>{plate, ?previous, ...known, ...alts};
       if (!mounted || _p.slot != activeSlot) return null;
       if (!manual && (review || choices.length > 1 || _p.on('confirm'))) {
         final choice = await reviewPlate(
@@ -609,6 +713,8 @@ class _HomePageState extends State<HomePage> {
           plate,
           choices.toList(),
           saved: known,
+          previous: previous,
+          preview: _p.on('compare') ? photo?.call() : null,
         );
         if (choice == null || !mounted || _p.slot != activeSlot) return null;
         plate = choice;
@@ -617,6 +723,16 @@ class _HomePageState extends State<HomePage> {
       recorded = out.visit.plate;
       if (!mounted || _p.slot != activeSlot) return recorded;
       if (manual) _ctrl.clear();
+      _undoId =
+          _p.on('quickUndo') &&
+              !_p.isJoin &&
+              out.isNew &&
+              !_p.on('parking') &&
+              out.visit.paidAt == null &&
+              out.visit.amount == 0 &&
+              !SyncService.instance.hostOn.value
+          ? out.visit.id
+          : null;
       if (out.isNew) {
         _newVisit.add(out.visit.id);
         if (out.newVehicle) _newVeh.add(out.visit.id);
@@ -630,16 +746,27 @@ class _HomePageState extends State<HomePage> {
         _alts = _editable ? (choices..remove(out.visit.plate)).toList() : [];
       });
       _feedback(out.visit);
+      if (!manual && raw != recorded)
+        await db.rememberCorrection(raw, recorded, activeSlot);
       if (out.isNew) {
         await db.audit('Recorded · $plate');
-        if (photo != null && mounted && _p.slot == activeSlot) {
+        if (_p.on('photo') &&
+            photo != null &&
+            mounted &&
+            _p.slot == activeSlot) {
           try {
             final bytes = await photo();
             if (mounted && _p.slot == activeSlot) {
               await db.storePhoto(out.visit.id, bytes);
             }
           } catch (_) {
-            if (mounted) _toast('Plate recorded. Photo could not be saved.');
+            if (mounted)
+              _toast(
+                tr(
+                  'Plate recorded. Photo could not be saved.',
+                  'Naitala ang plaka pero hindi na-save ang larawan.',
+                ),
+              );
           }
         }
       }
@@ -649,7 +776,10 @@ class _HomePageState extends State<HomePage> {
         await handleParking(context, _p, out.visit);
       await _refresh();
     } catch (e) {
-      if (mounted) _toast('Could not complete scan · $e');
+      if (mounted)
+        _toast(
+          tr('Could not complete scan · $e', 'Hindi makumpleto ang scan · $e'),
+        );
     } finally {
       _scanning = false;
       if (manual || recorded == null) {
@@ -686,20 +816,25 @@ class _HomePageState extends State<HomePage> {
     final price = await showDialog<double>(
       context: context,
       builder: (d) => AlertDialog(
-        title: Text('Custom price · ${v.plate}'),
+        title: Text(
+          tr('Custom price · ${v.plate}', 'Sariling presyo · ${v.plate}'),
+        ),
         content: TextField(
           controller: c,
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
-            labelText: 'Custom amount ₱ (0 = free)',
+            labelText: tr(
+              'Custom amount ₱ (0 = free)',
+              'Halaga ₱ (0 kung libre)',
+            ),
             hintText: 'Empty = ₱${dueNow(_p, v).toStringAsFixed(0)}',
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () {
@@ -707,7 +842,7 @@ class _HomePageState extends State<HomePage> {
               final x = t.isEmpty ? dueNow(_p, v) : double.tryParse(t);
               if (x != null && x >= 0) Navigator.pop(d, x);
             },
-            child: const Text('Mark paid'),
+            child: Text(tr('Mark paid', 'Markahang bayad')),
           ),
         ],
       ),
@@ -722,7 +857,9 @@ class _HomePageState extends State<HomePage> {
       final it = await showDialog<ExtraItem>(
         context: context,
         builder: (d) => SimpleDialog(
-          title: Text('Extra payment · ${v.plate}'),
+          title: Text(
+            tr('Extra payment · ${v.plate}', 'Dagdag na bayad · ${v.plate}'),
+          ),
           children: [
             for (final e in _p.extras)
               SimpleDialogOption(
@@ -745,24 +882,26 @@ class _HomePageState extends State<HomePage> {
     final x = await showDialog<double>(
       context: context,
       builder: (d) => AlertDialog(
-        title: Text('Extra payment · ${v.plate}'),
+        title: Text(
+          tr('Extra payment · ${v.plate}', 'Dagdag na bayad · ${v.plate}'),
+        ),
         content: TextField(
           controller: c,
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Amount ₱'),
+          decoration: InputDecoration(labelText: tr('Amount ₱', 'Halaga ₱')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () {
               final n = double.tryParse(c.text.trim());
               if (n != null && n > 0) Navigator.pop(d, n);
             },
-            child: const Text('Add'),
+            child: Text(tr('Add', 'Idagdag')),
           ),
         ],
       ),
@@ -789,7 +928,7 @@ class _HomePageState extends State<HomePage> {
       context: context,
       builder: (d) => StatefulBuilder(
         builder: (d, set) => AlertDialog(
-          title: const Text('Edit record'),
+          title: Text(tr('Edit record', 'Baguhin ang tala')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -797,12 +936,14 @@ class _HomePageState extends State<HomePage> {
                 TextField(
                   controller: plate,
                   textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Plate'),
+                  decoration: InputDecoration(labelText: tr('Plate', 'Plaka')),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   value: type,
-                  decoration: const InputDecoration(labelText: 'Vehicle type'),
+                  decoration: InputDecoration(
+                    labelText: tr('Vehicle type', 'Uri ng sasakyan'),
+                  ),
                   items: [
                     for (final e in kVehicleTypes.entries)
                       DropdownMenuItem(value: e.key, child: Text(e.value)),
@@ -812,7 +953,7 @@ class _HomePageState extends State<HomePage> {
                 if (_p.canPay && !_p.usesCheckout)
                   SlimSwitchTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Paid'),
+                    title: Text(tr('Paid', 'Bayad')),
                     value: paid,
                     onChanged: (x) => set(() => paid = x),
                   ),
@@ -823,7 +964,7 @@ class _HomePageState extends State<HomePage> {
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Amount paid ₱',
+                      labelText: tr('Amount paid ₱', 'Ibinayad ₱'),
                       hintText: v.paid
                           ? null
                           : 'Empty = ₱${_p.forSection(v.section).priceFor(type).toStringAsFixed(0)}',
@@ -835,11 +976,11 @@ class _HomePageState extends State<HomePage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(d, false),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel', 'Kanselahin')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(d, true),
-              child: const Text('Save'),
+              child: Text(tr('Save', 'I-save')),
             ),
           ],
         ),
@@ -849,7 +990,7 @@ class _HomePageState extends State<HomePage> {
     if (ok != true) return;
     final np = normalizePlate(plate.text);
     if (np.isEmpty) {
-      _toast('Enter a plate number');
+      _toast(tr('Enter a plate number', 'Ilagay ang plaka'));
       return;
     }
     var cur = v;
@@ -921,30 +1062,78 @@ class _HomePageState extends State<HomePage> {
     await _refresh();
   }
 
+  Future<void> _undo(ScanOutcome out) async {
+    if (_scanning || _undoId != out.visit.id || !_p.on('quickUndo')) return;
+    _scanning = true;
+    final slot = _p.slot;
+    try {
+      if (!await DevicePrefs.authorize() ||
+          !mounted ||
+          _p.slot != slot ||
+          _undoId != out.visit.id)
+        return;
+      final sync = SyncService.instance;
+      if (sync.hostOn.value ||
+          sync.openJoins.value.isNotEmpty ||
+          !await AppDb.instance.undoScan(out, slot)) {
+        if (mounted)
+          _toast(
+            tr(
+              'This visit can no longer be undone.',
+              'Hindi na mababawi ang talang ito.',
+            ),
+          );
+        return;
+      }
+      if (!mounted || _p.slot != slot) return;
+      _newVisit.remove(out.visit.id);
+      _newVeh.remove(out.visit.id);
+      _reloadPlates.value++;
+      setState(() {
+        _last = null;
+        _undoId = null;
+        _alts = [];
+      });
+      _toast(tr('Scan undone', 'Binawi ang tala'));
+      await _refresh();
+    } finally {
+      _scanning = false;
+      _hold();
+    }
+  }
+
   Future<void> _delete(Visit v) async {
     if (!_p.canRemove || !await DevicePrefs.authorize() || !mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('Delete ${v.plate}?'),
-        content: const Text(
-          'Removes this scan record. Use it for mistaken scans.',
+        title: Text(tr('Delete ${v.plate}?', 'Burahin ang ${v.plate}?')),
+        content: Text(
+          tr(
+            'Removes this scan record. Use it for mistaken scans.',
+            'Binubura nito ang talang ito. Gamitin para sa maling scan.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('Delete'),
+            child: Text(tr('Delete', 'Burahin')),
           ),
         ],
       ),
     );
     if (ok != true) return;
     if (!await AppDb.instance.deleteVisit(v.id)) {
-      _toast('Already synced or existing vehicle: cannot delete');
+      _toast(
+        tr(
+          'Already synced or existing vehicle: cannot delete',
+          'Na-sync na o dati nang sasakyan. Hindi mabubura.',
+        ),
+      );
       await _refresh();
       return;
     }
@@ -970,7 +1159,7 @@ class _HomePageState extends State<HomePage> {
       // misread vehicle -> replaced; existing vehicle -> kept as it is
       r = await db.updatePlate(v, np, keepOld: !_newVeh.contains(v.id));
       if (r.id != v.id) {
-        _toast('Already scanned today');
+        _toast(tr('Already scanned today', 'Na-scan na ngayong araw'));
         _newVisit.remove(v.id);
         _newVeh.remove(v.id);
       } else if (exists) {
@@ -1011,7 +1200,7 @@ class _HomePageState extends State<HomePage> {
     if (v == null) return;
     final plate = normalizePlate(_ctrl.text);
     if (plate.isEmpty) {
-      _toast('Enter a plate number');
+      _toast(tr('Enter a plate number', 'Ilagay ang plaka'));
       return;
     }
     final fixed = await _fixPlate(v, plate);
@@ -1053,7 +1242,7 @@ class _HomePageState extends State<HomePage> {
           if (_p.hasTools)
             IconButton(
               icon: const Icon(Icons.dashboard_outlined),
-              tooltip: 'Tools',
+              tooltip: tr('Tools', 'Mga gamit'),
               onPressed: () async {
                 if (!await DevicePrefs.authorize() || !mounted) return;
                 await Navigator.push(
@@ -1079,20 +1268,22 @@ class _HomePageState extends State<HomePage> {
                             : Icons.bluetooth_disabled)
                       : Icons.sync,
                 ),
-                tooltip: isHost ? 'Sync' : 'Sync now',
+                tooltip: isHost
+                    ? tr('Sync', 'I-sync')
+                    : tr('Sync now', 'I-sync ngayon'),
                 onPressed: isHost ? _openSync : _syncNow,
               ),
             ),
           if (!isHost)
             IconButton(
               icon: const Icon(Icons.logout),
-              tooltip: 'End sync',
+              tooltip: tr('End sync', 'Tapusin ang sync'),
               onPressed: _endSync,
             ),
           if (isHost)
             IconButton(
               icon: const Icon(Icons.people),
-              tooltip: 'Profiles',
+              tooltip: tr('Profiles', 'Mga profile'),
               onPressed: () => Navigator.pushReplacement(
                 context,
                 MaterialPageRoute(
@@ -1129,24 +1320,58 @@ class _HomePageState extends State<HomePage> {
                       ],
                     ),
                   ),
-                if (!Platform.isAndroid)
+                if (Platform.isAndroid && _p.on('connection'))
+                  ListenableBuilder(
+                    listenable: Listenable.merge([
+                      SyncService.instance.connected,
+                      SyncService.instance.syncing,
+                      SyncService.instance.hostOn,
+                    ]),
+                    builder: (context, _) {
+                      final s = SyncService.instance;
+                      final count = s.connected.value;
+                      final state = count > 0
+                          ? tr('Connected · $count', 'Nakakonekta · $count')
+                          : s.syncing.value
+                          ? tr('Syncing…', 'Nagsi-sync…')
+                          : s.hostOn.value
+                          ? tr('Waiting for helpers', 'Naghihintay ng kasama')
+                          : tr('Not connected', 'Walang koneksyon');
+                      return Text(
+                        _p.isJoin
+                            ? '$state · $_pending ${tr("pending", "naghihintay")}'
+                            : state,
+                      );
+                    },
+                  ),
+                if (!Platform.isAndroid || (_p.on('practice') && !_p.isJoin))
                   Card(
                     child: ListTile(
                       leading: const Icon(Icons.science_outlined),
-                      title: const Text('Practice scanning'),
-                      subtitle: const Text(
-                        'Try a photo or sample plate without changing records.',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PracticePage(profile: _p),
+                      title: Text(tr('Practice scanning', 'Magsanay mag-scan')),
+                      subtitle: Text(
+                        tr(
+                          'Try a photo or sample plate without changing records.',
+                          'Subukan ang larawan o halimbawang plaka nang hindi binabago ang talaan.',
                         ),
                       ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        if (_camOn) {
+                          setState(() => _camOn = false);
+                          await WidgetsBinding.instance.endOfFrame;
+                        }
+                        if (context.mounted)
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => PracticePage(profile: _p),
+                            ),
+                          );
+                      },
                     ),
-                  )
-                else
+                  ),
+                if (Platform.isAndroid)
                   InkWell(
                     borderRadius: BorderRadius.circular(8),
                     onTap: () => setState(() => _camOn = !_camOn),
@@ -1210,7 +1435,11 @@ class _HomePageState extends State<HomePage> {
                     const SizedBox(width: 4),
                     FilledButton(
                       onPressed: editing ? _confirmEdit : _scan,
-                      child: Text(editing ? 'Confirm' : tr('Save', 'Itala')),
+                      child: Text(
+                        editing
+                            ? tr('Confirm', 'Kumpirmahin')
+                            : tr('Save', 'Itala'),
+                      ),
                     ),
                   ],
                 ),
@@ -1238,41 +1467,51 @@ class _HomePageState extends State<HomePage> {
                           '${tr("Motorcycles", "Motor")} · ${_today.motorcycles}',
                         ),
                       ] else ...[
-                        Text('Paid $paidCount · Unpaid $unpaidCount'),
+                        Text(
+                          tr(
+                            'Paid $paidCount · Unpaid $unpaidCount',
+                            'Bayad $paidCount · Hindi bayad $unpaidCount',
+                          ),
+                        ),
                         if (_p.showPrices && _p.hasPrice && !DevicePrefs.locked)
                           Text('₱${total.toStringAsFixed(2)}'),
                       ],
                     ],
                   ),
                   const Divider(),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        tr('Recent', 'Kamakailan'),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      TextButton.icon(
-                        icon: const Icon(Icons.list_alt),
-                        label: Text(tr('View all data', 'Lahat ng tala')),
-                        onPressed: () async {
-                          if (!await DevicePrefs.authorize() || !mounted)
-                            return;
-                          _sleepTick.value++;
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => AllDataPage(profile: _p),
-                            ),
-                          ).then((_) {
-                            setState(() => _last = null);
-                            _refresh();
-                          });
-                        },
-                      ),
-                    ],
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          tr('Recent', 'Kamakailan'),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.list_alt),
+                          label: Text(tr('View all data', 'Lahat ng tala')),
+                          onPressed: () async {
+                            if (!await DevicePrefs.authorize() || !mounted)
+                              return;
+                            _sleepTick.value++;
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => AllDataPage(profile: _p),
+                              ),
+                            ).then((_) {
+                              setState(() => _last = null);
+                              _refresh();
+                            });
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                  for (final v in _today.recent) _tile(v),
+                  if (!_easy)
+                    for (final v in _today.recent) _tile(v),
                 ],
               ],
             ),
@@ -1321,11 +1560,11 @@ class _HomePageState extends State<HomePage> {
                             size: 18,
                             color: Colors.black45,
                           ),
-                          tooltip: 'Extra payment',
+                          tooltip: tr('Extra payment', 'Dagdag na bayad'),
                           visualDensity: VisualDensity.compact,
                           onPressed: () => _extra(v),
                         ),
-                      const Chip(label: Text('PAID')),
+                      Chip(label: Text(tr('PAID', 'BAYAD'))),
                     ],
                   )
                 : TextButton(
@@ -1335,7 +1574,7 @@ class _HomePageState extends State<HomePage> {
           if (AppDb.instance.canDelete(v))
             IconButton(
               icon: const Icon(Icons.delete_outline),
-              tooltip: 'Delete',
+              tooltip: tr('Delete', 'Burahin'),
               visualDensity: VisualDensity.compact,
               onPressed: () => _delete(v),
             ),
@@ -1396,7 +1635,9 @@ class _HomePageState extends State<HomePage> {
     _hold();
     if (r == v.plate) return;
     if (r == null) return;
+    final slot = _p.slot;
     final fixed = await _fixPlate(v, r);
+    await AppDb.instance.rememberCorrection(v.plate, fixed.plate, slot);
     await AppDb.instance.audit('Corrected · ${v.plate} → ${fixed.plate}');
     if (mounted) {
       setState(() {
@@ -1451,11 +1692,16 @@ class _HomePageState extends State<HomePage> {
             else
               Text(
                 _p.isExempt(v.plate)
-                    ? 'EXEMPT'
+                    ? tr('EXEMPT', 'LIBRE')
                     : v.paid
-                    ? 'PAID'
-                    : 'UNPAID',
+                    ? tr('PAID', 'BAYAD')
+                    : tr('UNPAID', 'HINDI BAYAD'),
                 style: const TextStyle(fontSize: 20),
+              ),
+            if (!out.isNew && _p.on('duplicate'))
+              Text(
+                '${tr("Already logged", "Naitala na")} · ${v.day} · ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(v.scanAt)).format(context)}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             if (info.isNotEmpty) Text(info),
             if (_p.watchNote(v.plate) != null)
@@ -1471,7 +1717,7 @@ class _HomePageState extends State<HomePage> {
                 ),
                 child: Text(
                   _p.watchNote(v.plate)!.isEmpty
-                      ? '⚠ WATCH PLATE'
+                      ? tr('⚠ WATCH PLATE', '⚠ BINABANTAYANG PLAKA')
                       : '⚠ WATCH: ${_p.watchNote(v.plate)}',
                   style: const TextStyle(
                     color: Colors.white,
@@ -1479,7 +1725,8 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
               ),
-            if (out.isNew && !v.paid) const Text('New plate added'),
+            if (out.isNew && !v.paid)
+              Text(tr('New plate added', 'Nagdagdag ng bagong plaka')),
             if (_p.subscription && !v.paid && !_p.isExempt(v.plate))
               _EndedNote(key: ValueKey(v.id), plate: v.plate),
             if (_p.canPay && _p.canBrowse && !_p.isExempt(v.plate))
@@ -1526,25 +1773,38 @@ class _HomePageState extends State<HomePage> {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  if (_editable && (!_p.isJoin || AppDb.instance.canDelete(v)))
+                  if (_undoId == v.id &&
+                      out.isNew &&
+                      !_p.isJoin &&
+                      !SyncService.instance.hostOn.value &&
+                      SyncService.instance.openJoins.value.isEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () => _undo(out),
+                      icon: const Icon(Icons.undo),
+                      label: Text(tr('Undo', 'Bawiin')),
+                    ),
+                  if (!_easy &&
+                      _editable &&
+                      (!_p.isJoin || AppDb.instance.canDelete(v)))
                     OutlinedButton(
                       onPressed: () => _editDialog(v),
-                      child: const Text('Edit'),
+                      child: Text(tr('Edit', 'Baguhin')),
                     ),
                   if (_p.canPay && v.paid && _p.extraPay && _p.hasPrice)
                     OutlinedButton(
                       onPressed: () => _extra(v),
-                      child: const Text('Extra ₱'),
+                      child: Text(tr('Extra ₱', 'Dagdag ₱')),
                     ),
                   if (_p.canPay && !v.paid)
                     FilledButton(
                       onPressed: () => _payTap(v),
                       child: Text(payLabel(_p, v)),
                     ),
-                  if (AppDb.instance.canDelete(v))
+                  if ((!_easy || _undoId != v.id) &&
+                      AppDb.instance.canDelete(v))
                     IconButton(
                       icon: const Icon(Icons.delete_outline),
-                      tooltip: 'Delete',
+                      tooltip: tr('Delete', 'Burahin'),
                       onPressed: () => _delete(v),
                     ),
                 ],
@@ -1577,7 +1837,10 @@ class _EndedNoteState extends State<_EndedNote> {
       return Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Text(
-          'Subscription ended ${ymd(u)}',
+          tr(
+            'Subscription ended ${ymd(u)}',
+            'Natapos ang suskripsiyon noong ${ymd(u)}',
+          ),
           style: TextStyle(
             color: Colors.orange.shade900,
             fontWeight: FontWeight.bold,

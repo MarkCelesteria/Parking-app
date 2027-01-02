@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'package:flutter/material.dart';
 
 import 'db.dart';
@@ -45,19 +47,21 @@ class _VehiclesPageState extends State<VehiclesPage> {
 
   String _exemptText(String plate) {
     final e = _entry(plate);
-    if (e == null) return 'Not exempt';
+    if (e == null) return tr('Not exempt', 'May singil');
     final parts = e.split('|');
     if (parts.length < 2) return 'Permanent';
     final gone = parts[1].compareTo(_day(DateTime.now())) < 0;
-    return gone ? 'Expired ${parts[1]}' : 'Until ${parts[1]}';
+    return gone
+        ? tr('Expired ${parts[1]}', 'Natapos ${parts[1]}')
+        : tr('Until ${parts[1]}', 'Hanggang ${parts[1]}');
   }
 
   Widget _tag(String t, Color c) => Chip(
-        label: Text(t, style: const TextStyle(fontSize: 11)),
-        backgroundColor: c,
-        visualDensity: VisualDensity.compact,
-        padding: EdgeInsets.zero,
-      );
+    label: Text(t, style: const TextStyle(fontSize: 11)),
+    backgroundColor: c,
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+  );
 
   /// Saves new exempt / watch lists to the profile (used by scans right away).
   Future<void> _save({List<String>? ex, Map<String, String>? wt}) async {
@@ -80,15 +84,18 @@ class _VehiclesPageState extends State<VehiclesPage> {
         title: Text('Exempt · $plate'),
         children: [
           SimpleDialogOption(
-              onPressed: () => Navigator.pop(c, 'perm'),
-              child: const Text('Permanent')),
+            onPressed: () => Navigator.pop(c, 'perm'),
+            child: Text(tr('Permanent', 'Permanente')),
+          ),
           SimpleDialogOption(
-              onPressed: () => Navigator.pop(c, 'until'),
-              child: const Text('Until a date...')),
+            onPressed: () => Navigator.pop(c, 'until'),
+            child: Text(tr('Until a date...', 'Hanggang petsa…')),
+          ),
           if (cur != null)
             SimpleDialogOption(
-                onPressed: () => Navigator.pop(c, 'off'),
-                child: const Text('Remove exemption')),
+              onPressed: () => Navigator.pop(c, 'off'),
+              child: Text(tr('Remove exemption', 'Alisin ang eksemsiyon')),
+            ),
         ],
       ),
     );
@@ -117,18 +124,24 @@ class _VehiclesPageState extends State<VehiclesPage> {
         content: TextField(
           controller: c,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Reason (optional)'),
+          decoration: InputDecoration(
+            labelText: tr('Reason (optional)', 'Dahilan (opsyonal)'),
+          ),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(d),
+            child: Text(tr('Cancel', 'Kanselahin')),
+          ),
           if (_p.watch.containsKey(plate))
             TextButton(
-                onPressed: () => Navigator.pop(d, '\u0000'),
-                child: const Text('Remove')),
+              onPressed: () => Navigator.pop(d, '\u0000'),
+              child: Text(tr('Remove', 'Alisin')),
+            ),
           FilledButton(
-              onPressed: () => Navigator.pop(d, c.text.trim()),
-              child: const Text('Save')),
+            onPressed: () => Navigator.pop(d, c.text.trim()),
+            child: Text(tr('Save', 'I-save')),
+          ),
         ],
       ),
     );
@@ -155,25 +168,31 @@ class _VehiclesPageState extends State<VehiclesPage> {
             TextField(
               controller: c,
               autofocus: true,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Amount to add ₱'),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: tr('Amount to add ₱', 'Halagang idaragdag ₱'),
+              ),
             ),
           ],
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(d),
+            child: Text(tr('Cancel', 'Kanselahin')),
+          ),
           if (bal > 0)
             TextButton(
-                onPressed: () => Navigator.pop(d, -bal),
-                child: const Text('Clear balance')),
+              onPressed: () => Navigator.pop(d, -bal),
+              child: Text(tr('Clear balance', 'Burahin ang balanse')),
+            ),
           FilledButton(
             onPressed: () {
               final x = double.tryParse(c.text.trim());
               if (x != null && x > 0) Navigator.pop(d, x);
             },
-            child: const Text('Add'),
+            child: Text(tr('Add', 'Idagdag')),
           ),
         ],
       ),
@@ -186,28 +205,38 @@ class _VehiclesPageState extends State<VehiclesPage> {
   Future<void> _subscribe(String plate, String vt, int su) async {
     final opts = _p.subPlans.where((s) => s.prices.containsKey(vt)).toList();
     if (opts.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
           content: Text(
-              'No subscription for ${kVehicleTypes[vt] ?? vt} in the profile')));
+            'No subscription for ${kVehicleTypes[vt] ?? vt} in the profile',
+          ),
+        ),
+      );
       return;
     }
     final s = await showDialog<SubPlan>(
       context: context,
       builder: (c) => SimpleDialog(
-        title: Text('${su > 0 ? 'Extend' : 'Subscribe'} · $plate'),
+        title: Text(
+          '${su > 0 ? tr('Extend', 'Palawigin') : tr('Subscribe', 'Mag-subscribe')} · $plate',
+        ),
         children: [
           for (final x in opts)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(c, x),
-              child:
-                  Text('${x.label} · ₱${x.prices[vt]!.toStringAsFixed(0)}'),
+              child: Text('${x.label} · ₱${x.prices[vt]!.toStringAsFixed(0)}'),
             ),
         ],
       ),
     );
     if (s == null) return;
-    await AppDb.instance
-        .addSubscription(plate, s.n, s.unit, s.prices[vt]!, name: s.label);
+    await AppDb.instance.addSubscription(
+      plate,
+      s.n,
+      s.unit,
+      s.prices[vt]!,
+      name: s.label,
+    );
     await _load();
   }
 
@@ -216,20 +245,22 @@ class _VehiclesPageState extends State<VehiclesPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('Add vehicle'),
+        title: Text(tr('Add vehicle', 'Magdagdag ng sasakyan')),
         content: TextField(
           controller: c,
           autofocus: true,
           textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(labelText: 'Plate'),
+          decoration: InputDecoration(labelText: tr('Plate', 'Plaka')),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(d, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(d, false),
+            child: Text(tr('Cancel', 'Kanselahin')),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(d, true),
-              child: const Text('Add')),
+            onPressed: () => Navigator.pop(d, true),
+            child: Text(tr('Add', 'Idagdag')),
+          ),
         ],
       ),
     );
@@ -251,13 +282,17 @@ class _VehiclesPageState extends State<VehiclesPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              title: Text(plate,
-                  style: const TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.bold)),
+              title: Text(
+                plate,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.verified_user_outlined),
-              title: const Text('Exempt'),
+              title: Text(tr('Exempt', 'Libre')),
               subtitle: Text(_exemptText(plate)),
               onTap: () {
                 Navigator.pop(c);
@@ -266,10 +301,14 @@ class _VehiclesPageState extends State<VehiclesPage> {
             ),
             ListTile(
               leading: const Icon(Icons.visibility_outlined),
-              title: const Text('Watch list'),
-              subtitle: Text(_p.watch.containsKey(plate)
-                  ? (_p.watch[plate]!.isEmpty ? 'On the list' : _p.watch[plate]!)
-                  : 'Not on the list'),
+              title: Text(tr('Watch list', 'Mga plaka na babantayan')),
+              subtitle: Text(
+                _p.watch.containsKey(plate)
+                    ? (_p.watch[plate]!.isEmpty
+                          ? tr('On the list', 'Nasa listahan')
+                          : _p.watch[plate]!)
+                    : tr('Not on the list', 'Wala sa listahan'),
+              ),
               onTap: () {
                 Navigator.pop(c);
                 _setWatch(plate);
@@ -278,7 +317,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
             if (_p.subscription)
               ListTile(
                 leading: const Icon(Icons.card_membership_outlined),
-                title: const Text('Subscription'),
+                title: Text(tr('Subscription', 'Suskripsiyon')),
                 subtitle: Text(su > 0 ? 'Until ${ymd(su)}' : 'None'),
                 onTap: () {
                   Navigator.pop(c);
@@ -288,7 +327,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
             if (_p.advance)
               ListTile(
                 leading: const Icon(Icons.savings_outlined),
-                title: const Text('Advance payment'),
+                title: Text(tr('Advance payment', 'Paunang bayad')),
                 subtitle: Text('Balance ₱${bal.toStringAsFixed(0)}'),
                 onTap: () {
                   Navigator.pop(c);
@@ -305,11 +344,13 @@ class _VehiclesPageState extends State<VehiclesPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Vehicles (${_rows.length})'),
+        title: Text(
+          tr('Vehicles (${_rows.length})', 'Mga sasakyan (${_rows.length})'),
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.add),
-            tooltip: 'Add vehicle',
+            tooltip: tr('Add vehicle', 'Magdagdag ng sasakyan'),
             onPressed: _add,
           ),
         ],
@@ -320,8 +361,8 @@ class _VehiclesPageState extends State<VehiclesPage> {
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
             child: TextField(
               textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(
-                labelText: 'Search plate',
+              decoration: InputDecoration(
+                labelText: tr('Search plate', 'Hanapin ang plaka'),
                 prefixIcon: Icon(Icons.search),
                 border: OutlineInputBorder(),
               ),
@@ -333,7 +374,7 @@ class _VehiclesPageState extends State<VehiclesPage> {
           ),
           Expanded(
             child: _rows.isEmpty
-                ? const Center(child: Text('No vehicles'))
+                ? Center(child: Text(tr('No vehicles', 'Walang sasakyan')))
                 : ListView.builder(
                     itemCount: _rows.length,
                     itemBuilder: (_, i) {
@@ -356,25 +397,33 @@ class _VehiclesPageState extends State<VehiclesPage> {
                         if (_p.subscription &&
                             su > DateTime.now().millisecondsSinceEpoch)
                           _tag(
-                              'SUB${subName == null ? '' : ' · $subName'} · until ${ymd(su)}',
-                              Colors.purple.shade100),
+                            'SUB${subName == null ? '' : ' · $subName'} · until ${ymd(su)}',
+                            Colors.purple.shade100,
+                          ),
                         if (_p.isExempt(plate))
                           _tag('EXEMPT', Colors.blue.shade100),
                         if (_p.watchNote(plate) != null)
                           _tag('WATCH', Colors.orange.shade100),
                         if (bal > 0)
-                          _tag('Advance ₱${bal.toStringAsFixed(0)}',
-                              Colors.green.shade100),
+                          _tag(
+                            tr(
+                              'Advance ₱${bal.toStringAsFixed(0)}',
+                              'Pauna ₱${bal.toStringAsFixed(0)}',
+                            ),
+                            Colors.green.shade100,
+                          ),
                       ];
                       return ListTile(
-                        leading:
-                            Icon(kVehicleIcons[vt] ?? Icons.directions_car),
+                        leading: Icon(
+                          kVehicleIcons[vt] ?? Icons.directions_car,
+                        ),
                         title: Text(plate),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(info),
-                            if (tags.isNotEmpty) Wrap(spacing: 4, children: tags),
+                            if (tags.isNotEmpty)
+                              Wrap(spacing: 4, children: tags),
                           ],
                         ),
                         onTap: () => _open(r),

@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'package:flutter/material.dart';
 
 import 'db.dart';
@@ -46,9 +48,7 @@ class _StatsPageState extends State<StatsPage> {
     _months = m;
     _days = (await AppDb.instance.daysWithData()).toSet();
     await _loadDay();
-    _month = names.contains(want)
-        ? want
-        : (names.isEmpty ? null : names.first);
+    _month = names.contains(want) ? want : (names.isEmpty ? null : names.first);
     await _loadMonth();
   }
 
@@ -101,10 +101,16 @@ class _StatsPageState extends State<StatsPage> {
     var ce = <Map<String, Object?>>[];
     final s = <String, double>{}, a = <String, double>{};
     if (_rFrom != null && _rTo != null) {
-      var m = DateTime(int.parse(_rFrom!.substring(0, 4)),
-          int.parse(_rFrom!.substring(5, 7)), 1);
-      final end = DateTime(int.parse(_rTo!.substring(0, 4)),
-          int.parse(_rTo!.substring(5, 7)), 1);
+      var m = DateTime(
+        int.parse(_rFrom!.substring(0, 4)),
+        int.parse(_rFrom!.substring(5, 7)),
+        1,
+      );
+      final end = DateTime(
+        int.parse(_rTo!.substring(0, 4)),
+        int.parse(_rTo!.substring(5, 7)),
+        1,
+      );
       while (!m.isAfter(end)) {
         final ym = '${m.year}-${m.month.toString().padLeft(2, '0')}';
         v += await AppDb.instance.visitsInMonth(ym);
@@ -141,8 +147,9 @@ class _StatsPageState extends State<StatsPage> {
 
   Future<void> _pickRange() async {
     final names = _months.map((r) => r['m'] as String).toList()..sort();
-    final first =
-        names.isEmpty ? DateTime(2020) : DateTime.parse('${names.first}-01');
+    final first = names.isEmpty
+        ? DateTime(2020)
+        : DateTime.parse('${names.first}-01');
     final r = await showDateRangePicker(
       context: context,
       firstDate: first,
@@ -150,7 +157,9 @@ class _StatsPageState extends State<StatsPage> {
       initialDateRange: _rFrom == null
           ? null
           : DateTimeRange(
-              start: DateTime.parse(_rFrom!), end: DateTime.parse(_rTo!)),
+              start: DateTime.parse(_rFrom!),
+              end: DateTime.parse(_rTo!),
+            ),
     );
     if (r == null) return;
     _rFrom = ymd(r.start.millisecondsSinceEpoch);
@@ -164,8 +173,10 @@ class _StatsPageState extends State<StatsPage> {
     final names = <String, double>{};
     final start = _u(_rFrom!);
     for (var i = 0; i < daily.length; i++) {
-      final day =
-          start.add(Duration(days: i)).toIso8601String().substring(0, 10);
+      final day = start
+          .add(Duration(days: i))
+          .toIso8601String()
+          .substring(0, 10);
       final c = _dayCost(day, daily[i]);
       fixed += c.fixed;
       pct += c.percent;
@@ -178,7 +189,12 @@ class _StatsPageState extends State<StatsPage> {
         .fold<double>(0, (a, e) => a + e.value / 100);
     final be = (_p.pctAfterFixed || rate >= 1) ? fixed : fixed / (1 - rate);
     return CostResult(
-        fixed, pct, be, fixed / daily.length, names.entries.toList());
+      fixed,
+      pct,
+      be,
+      fixed / daily.length,
+      names.entries.toList(),
+    );
   }
 
   String _money(num x) => '₱${x.toStringAsFixed(0)}';
@@ -218,8 +234,7 @@ class _StatsPageState extends State<StatsPage> {
     final alts = lookalikes(v.plate);
     for (final e in _p.exempt) {
       final p = e.split('|');
-      if ((p.length < 2 || p[1].compareTo(v.day) >= 0) &&
-          alts.contains(p[0])) {
+      if ((p.length < 2 || p[1].compareTo(v.day) >= 0) && alts.contains(p[0])) {
         return true;
       }
     }
@@ -235,78 +250,111 @@ class _StatsPageState extends State<StatsPage> {
       (v.paidUntil == 0 || (v.day == AppDb.instance.today() && !v.paid));
 
   Widget _card(String title, Widget child) => Card(
-        margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: const TextStyle(fontSize: 18)),
-              const SizedBox(height: 12),
-              child,
-            ],
-          ),
-        ),
-      );
+    margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 18)),
+          const SizedBox(height: 12),
+          child,
+        ],
+      ),
+    ),
+  );
 
   /// A collapsible group: title and amount always visible, details on tap.
-  Widget _group(String title, String value, List<Widget> rows,
-          {Color? color, String? subtitle}) =>
-      Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(bottom: 8),
-          title: Row(children: [
-            Expanded(child: Text(title)),
-            Text(value,
-                style: TextStyle(
-                    fontSize: 20, fontWeight: FontWeight.bold, color: color)),
-            const SizedBox(width: 4),
-          ]),
-          subtitle: subtitle == null ? null : Text(subtitle),
-          children: rows,
-        ),
-      );
-
-  Widget _row(String label, String value,
-          {String sub = '', bool bold = false, Color? color}) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Row(children: [
-          Expanded(
-              child: Text(label,
-                  style: TextStyle(
-                      fontWeight: bold ? FontWeight.bold : FontWeight.normal))),
-          if (sub.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Text(sub,
-                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+  Widget _group(
+    String title,
+    String value,
+    List<Widget> rows, {
+    Color? color,
+    String? subtitle,
+  }) => Theme(
+    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+    child: ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      title: Row(
+        children: [
+          Expanded(child: Text(title)),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: color,
             ),
-          Text(value,
-              style: TextStyle(
-                  fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-                  color: color)),
-        ]),
-      );
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      children: rows,
+    ),
+  );
+
+  Widget _row(
+    String label,
+    String value, {
+    String sub = '',
+    bool bold = false,
+    Color? color,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+        ),
+        if (sub.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Text(
+              sub,
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ),
+        Text(
+          value,
+          style: TextStyle(
+            fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
 
   List<Widget> _rowsW(List<(String, String, double)> rows) => rows.isEmpty
       ? [
-          const Padding(
-              padding: EdgeInsets.only(bottom: 8), child: Text('None'))
+          Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(tr('None', 'Wala')),
+          ),
         ]
       : [for (final e in rows) _row(e.$1, _money(e.$3), sub: e.$2)];
 
-  String _fmt(double x) => x >= 10 ? x.toStringAsFixed(0) : x.toStringAsFixed(1);
+  String _fmt(double x) =>
+      x >= 10 ? x.toStringAsFixed(0) : x.toStringAsFixed(1);
 
   String _tn(String k) => kVehicleTypes[k] ?? k;
 
   /// Earned split. Regular, subscribed and exempt vehicles are kept apart,
   /// extras are taken out of the vehicle rows, [perDay] > 0 shows the average.
-  List<(String, String, double)> _earnedRows(List<Visit> vs, double subs,
-      double adv, List<Map<String, Object?>> extras,
-      {int perDay = 0}) {
+  List<(String, String, double)> _earnedRows(
+    List<Visit> vs,
+    double subs,
+    double adv,
+    List<Map<String, Object?>> extras, {
+    int perDay = 0,
+  }) {
     final reg = <String, int>{}, sub = <String, int>{}, ex = <String, int>{};
     final by = <String, double>{};
     for (final v in vs) {
@@ -341,8 +389,9 @@ class _StatsPageState extends State<StatsPage> {
       for (final k in ex.keys) ('Exempt · ${_tn(k)} (${ex[k]})', '', 0.0),
       for (final e in exName.entries)
         ('${e.key} (${e.value.$1})', '', e.value.$2),
-      if (subs > 0) ('Subscriptions sold', '', subs),
-      if (adv != 0) ('Advance', '', adv),
+      if (subs > 0)
+        (tr('Subscriptions sold', 'Nabayarang suskripsiyon'), '', subs),
+      if (adv != 0) (tr('Advance', 'Pauna'), '', adv),
     ];
   }
 
@@ -360,33 +409,50 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   Widget _netRow(double net) => Padding(
-        padding: const EdgeInsets.only(top: 4, bottom: 4),
-        child: Row(children: [
-          const Expanded(child: Text('Net')),
-          Text(_money(net),
-              style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color:
-                      net >= 0 ? Colors.green.shade700 : Colors.red.shade700)),
-          const SizedBox(width: 28),
-        ]),
-      );
+    padding: const EdgeInsets.only(top: 4, bottom: 4),
+    child: Row(
+      children: [
+        Expanded(child: Text(tr('Net', 'Neto'))),
+        Text(
+          _money(net),
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+            color: net >= 0 ? Colors.green.shade700 : Colors.red.shade700,
+          ),
+        ),
+        const SizedBox(width: 28),
+      ],
+    ),
+  );
 
-  List<Widget> _expRows(CostResult c, double earned,
-      {bool month = false, int days = 0}) {
+  List<Widget> _expRows(
+    CostResult c,
+    double earned, {
+    bool month = false,
+    int days = 0,
+  }) {
     final net = earned - c.total;
     return [
       for (final e in c.items) _row(e.key, _money(e.value)),
       if (month) ...[
-        _row('Net per active day', _money(days == 0 ? 0 : net / days),
-            bold: true),
-        _row('Fixed costs per day', _money(c.fixedPerDay), bold: true),
+        _row(
+          tr('Net per active day', 'Neto kada araw ng operasyon'),
+          _money(days == 0 ? 0 : net / days),
+          bold: true,
+        ),
+        _row(
+          tr('Fixed costs per day', 'Takdang gastos kada araw'),
+          _money(c.fixedPerDay),
+          bold: true,
+        ),
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
-          child: Text(c.breakEven > earned
-              ? 'Break-even: ${_money(c.breakEven - earned)} to go'
-              : 'Past break-even by ${_money(earned - c.breakEven)}'),
+          child: Text(
+            c.breakEven > earned
+                ? 'Break-even: ${_money(c.breakEven - earned)} to go'
+                : 'Past break-even by ${_money(earned - c.breakEven)}',
+          ),
         ),
       ],
     ];
@@ -412,8 +478,10 @@ class _StatsPageState extends State<StatsPage> {
                     margin: const EdgeInsets.symmetric(horizontal: 1),
                     color: col,
                   ),
-                  Text(h % 6 == 0 ? '$h' : '',
-                      style: const TextStyle(fontSize: 10)),
+                  Text(
+                    h % 6 == 0 ? '$h' : '',
+                    style: const TextStyle(fontSize: 10),
+                  ),
                 ],
               ),
             ),
@@ -437,27 +505,30 @@ class _StatsPageState extends State<StatsPage> {
       children: [
         Text('Peak ${_money(mx)}', style: const TextStyle(fontSize: 12)),
         const SizedBox(height: 4),
-        LayoutBuilder(builder: (_, c) {
-          void pick(double dx) {
-            const pad = 12.0;
-            final w = c.maxWidth - pad * 2;
-            final i = n == 1 ? 0 : ((dx - pad) / w * (n - 1)).round();
-            setState(() => _sel = i.clamp(0, n - 1).toInt());
-          }
+        LayoutBuilder(
+          builder: (_, c) {
+            void pick(double dx) {
+              const pad = 12.0;
+              final w = c.maxWidth - pad * 2;
+              final i = n == 1 ? 0 : ((dx - pad) / w * (n - 1)).round();
+              setState(() => _sel = i.clamp(0, n - 1).toInt());
+            }
 
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (d) => pick(d.localPosition.dx),
-            onHorizontalDragStart: (d) => pick(d.localPosition.dx),
-            onHorizontalDragUpdate: (d) => pick(d.localPosition.dx),
-            child: SizedBox(
-              height: 190,
-              width: double.infinity,
-              child: CustomPaint(
-                  painter: _LinePainter(daily, col, sel, label, dom)),
-            ),
-          );
-        }),
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => pick(d.localPosition.dx),
+              onHorizontalDragStart: (d) => pick(d.localPosition.dx),
+              onHorizontalDragUpdate: (d) => pick(d.localPosition.dx),
+              child: SizedBox(
+                height: 190,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _LinePainter(daily, col, sel, label, dom),
+                ),
+              ),
+            );
+          },
+        ),
       ],
     );
   }
@@ -467,7 +538,8 @@ class _StatsPageState extends State<StatsPage> {
     final days = _v.map((v) => v.day).toSet().length;
     final sales = _sales.values.fold<double>(0, (a, b) => a + b);
     final advTotal = _adv.values.fold<double>(0, (a, b) => a + b);
-    final earned = _v.fold<double>(0, (a, v) => a + v.amount) + sales + advTotal;
+    final earned =
+        _v.fold<double>(0, (a, v) => a + v.amount) + sales + advTotal;
     final un = _v.where(_unpaid).toList();
     final unMoney = un.fold<double>(0, (a, v) => a + v.due);
     final scans = List.filled(24, 0.0);
@@ -488,16 +560,18 @@ class _StatsPageState extends State<StatsPage> {
     final dim = _month == null
         ? 0
         : inRange
-            ? _u(_rTo!).difference(_u(_rFrom!)).inDays + 1
-            : DateTime(int.parse(_month!.substring(0, 4)),
-                    int.parse(_month!.substring(5, 7)) + 1, 0)
-                .day;
+        ? _u(_rTo!).difference(_u(_rFrom!)).inDays + 1
+        : DateTime(
+            int.parse(_month!.substring(0, 4)),
+            int.parse(_month!.substring(5, 7)) + 1,
+            0,
+          ).day;
     int idx(String day) => inRange
         ? _u(day).difference(_u(_rFrom!)).inDays
         : int.parse(day.substring(8, 10)) - 1;
     final dom = [
       for (var i = 0; i < dim; i++)
-        inRange ? _u(_rFrom!).add(Duration(days: i)).day : i + 1
+        inRange ? _u(_rFrom!).add(Duration(days: i)).day : i + 1,
     ];
     final daily = List<double>.filled(dim, 0);
     final dEarned =
@@ -507,8 +581,7 @@ class _StatsPageState extends State<StatsPage> {
     final dCost0 = _p.revenue ? _dayCost(_day, dEarned) : null;
     final ceDay = !_p.dayExp
         ? 0.0
-        : _ceDay.fold<double>(
-            0, (a, r) => a + (r['amount'] as num).toDouble());
+        : _ceDay.fold<double>(0, (a, r) => a + (r['amount'] as num).toDouble());
     final dCost = (dCost0 != null && ceDay > 0)
         ? CostResult(
             dCost0.fixed,
@@ -519,7 +592,8 @@ class _StatsPageState extends State<StatsPage> {
               ...dCost0.items,
               for (final r in _ceDay)
                 MapEntry(r['name'] as String, (r['amount'] as num).toDouble()),
-            ])
+            ],
+          )
         : dCost0;
     for (final v in _v) {
       final d = idx(v.day);
@@ -531,13 +605,15 @@ class _StatsPageState extends State<StatsPage> {
     }
     final cost0 = (_p.revenue && _month != null)
         ? (inRange
-            ? _rangeCost(daily)
-            : monthCosts(_p.expenses, _p.pctAfterFixed, _month!, earned))
+              ? _rangeCost(daily)
+              : monthCosts(_p.expenses, _p.pctAfterFixed, _month!, earned))
         : null;
     final ceMonth = !_p.dayExp
         ? 0.0
         : _ceMonth.fold<double>(
-            0, (a, r) => a + (r['amount'] as num).toDouble());
+            0,
+            (a, r) => a + (r['amount'] as num).toDouble(),
+          );
     final cost = (cost0 != null && ceMonth > 0)
         ? CostResult(
             cost0.fixed,
@@ -546,17 +622,18 @@ class _StatsPageState extends State<StatsPage> {
             cost0.fixedPerDay,
             <MapEntry<String, double>>[
               ...cost0.items,
-              MapEntry('Daily expenses', ceMonth),
-            ])
+              MapEntry(tr('Daily expenses', 'Arawang gastos'), ceMonth),
+            ],
+          )
         : cost0;
     final green = Colors.green.shade700;
     final red = Colors.red.shade700;
     final orange = Colors.orange.shade800;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Statistics')),
+      appBar: AppBar(title: Text(tr('Statistics', 'Estadistika'))),
       body: _month == null
-          ? const Center(child: Text('No data'))
+          ? Center(child: Text(tr('No data', 'Walang datos')))
           : ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
@@ -572,14 +649,20 @@ class _StatsPageState extends State<StatsPage> {
                               for (final j in l)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 4),
-                                  child: Row(children: [
-                                    const Icon(Icons.warning_amber,
-                                        color: Colors.orange),
-                                    const SizedBox(width: 8),
-                                    Expanded(
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.warning_amber,
+                                        color: Colors.orange,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
                                         child: Text(
-                                            "${j.name} hasn't exited the sync yet · since ${j.since}")),
-                                  ]),
+                                          "${j.name} hasn't exited the sync yet · since ${j.since}",
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                             ],
                           ),
@@ -587,52 +670,71 @@ class _StatsPageState extends State<StatsPage> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: Wrap(spacing: 8, children: [
-                    ActionChip(
-                      avatar: const Icon(Icons.event, size: 18),
-                      label: const Text('Choose date'),
-                      onPressed: _days.isEmpty ? null : _pickDay,
-                    ),
-                    if (_day != AppDb.instance.today())
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
                       ActionChip(
-                        label: const Text('Today'),
-                        onPressed: () {
-                          _day = AppDb.instance.today();
-                          _loadDay();
-                        },
+                        avatar: const Icon(Icons.event, size: 18),
+                        label: Text(tr('Choose date', 'Pumili ng petsa')),
+                        onPressed: _days.isEmpty ? null : _pickDay,
                       ),
-                  ]),
+                      if (_day != AppDb.instance.today())
+                        ActionChip(
+                          label: Text(tr('Today', 'Ngayon')),
+                          onPressed: () {
+                            _day = AppDb.instance.today();
+                            _loadDay();
+                          },
+                        ),
+                    ],
+                  ),
                 ),
                 _card(
-                  _day == AppDb.instance.today() ? 'Today · $_day' : _day,
+                  _day == AppDb.instance.today()
+                      ? tr('Today · $_day', 'Ngayon · $_day')
+                      : _day,
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('${_dv.length} vehicles'),
                       const SizedBox(height: 4),
-                      _group('Earned', _money(dEarned),
-                          _rowsW(_earnedRows(_dv, _dSales, _dAdv, _dx)),
-                          color: green),
                       _group(
-                          'Unpaid',
-                          '${dUn.length} · ${_money(dUnMoney)}',
-                          _rowsW(_unpaidRows(dUn)),
-                          color: red),
+                        tr('Earned', 'Kinita'),
+                        _money(dEarned),
+                        _rowsW(_earnedRows(_dv, _dSales, _dAdv, _dx)),
+                        color: green,
+                      ),
+                      _group(
+                        'Unpaid',
+                        '${dUn.length} · ${_money(dUnMoney)}',
+                        _rowsW(_unpaidRows(dUn)),
+                        color: red,
+                      ),
                       if (dCost != null) ...[
-                        _group('Expenses', _money(dCost.total),
-                            _expRows(dCost, dEarned),
-                            color: orange),
+                        _group(
+                          'Expenses',
+                          _money(dCost.total),
+                          _expRows(dCost, dEarned),
+                          color: orange,
+                        ),
                         _netRow(dEarned - dCost.total),
                       ],
                       if (!_p.hasPrice)
-                        const Text('Set prices in the profile to track money.'),
+                        Text(
+                          tr(
+                            'Set prices in the profile to track money.',
+                            'Itakda muna ang presyo sa profile para masubaybayan ang pera.',
+                          ),
+                        ),
                     ],
                   ),
                 ),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   child: Row(
                     children: [
                       Padding(
@@ -640,7 +742,10 @@ class _StatsPageState extends State<StatsPage> {
                         child: InputChip(
                           avatar: const Icon(Icons.date_range, size: 18),
                           label: Text(
-                              _rFrom == null ? 'Range' : '$_rFrom → $_rTo'),
+                            _rFrom == null
+                                ? tr('Range', 'Saklaw')
+                                : '$_rFrom → $_rTo',
+                          ),
                           selected: _rFrom != null,
                           onPressed: _pickRange,
                           onDeleted: _rFrom == null
@@ -668,38 +773,68 @@ class _StatsPageState extends State<StatsPage> {
                   ),
                 ),
                 _card(
-                  'Summary · $_label',
+                  tr('Summary · $_label', 'Buod · $_label'),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('${_v.length} vehicles over $days days with data'),
                       const SizedBox(height: 4),
-                      _group('Earned', _money(earned), [
-                        _row('Average per active day',
-                            _money(days == 0 ? 0 : earned / days),
-                            bold: true),
-                        ..._rowsW(_earnedRows(_v, sales, advTotal, _x,
-                            perDay: days)),
+                      _group(tr('Earned', 'Kinita'), _money(earned), [
+                        _row(
+                          tr(
+                            'Average per active day',
+                            'Karaniwan bawat araw ng operasyon',
+                          ),
+                          _money(days == 0 ? 0 : earned / days),
+                          bold: true,
+                        ),
+                        ..._rowsW(
+                          _earnedRows(_v, sales, advTotal, _x, perDay: days),
+                        ),
                       ], color: green),
                       _group(
-                          'Unpaid',
-                          '${un.length} · ${_money(unMoney)}',
-                          _rowsW(_unpaidRows(un)),
-                          color: red),
+                        'Unpaid',
+                        '${un.length} · ${_money(unMoney)}',
+                        _rowsW(_unpaidRows(un)),
+                        color: red,
+                      ),
                       if (cost != null) ...[
-                        _group('Expenses', _money(cost.total),
-                            _expRows(cost, earned, month: true, days: days),
-                            color: orange),
+                        _group(
+                          'Expenses',
+                          _money(cost.total),
+                          _expRows(cost, earned, month: true, days: days),
+                          color: orange,
+                        ),
                         _netRow(earned - cost.total),
                       ],
                       if (!_p.hasPrice)
-                        const Text('Set prices in the profile to track money.'),
+                        Text(
+                          tr(
+                            'Set prices in the profile to track money.',
+                            'Itakda muna ang presyo sa profile para masubaybayan ang pera.',
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                _card('Average scans per hour · $_label', _hist(scans)),
-                _card('Average payments per hour · $_label', _hist(pays)),
-                _card('Earnings per day · $_label', _line(daily, dom)),
+                _card(
+                  tr(
+                    'Average scans per hour · $_label',
+                    'Karaniwang scan kada oras · $_label',
+                  ),
+                  _hist(scans),
+                ),
+                _card(
+                  tr(
+                    'Average payments per hour · $_label',
+                    'Karaniwang bayad kada oras · $_label',
+                  ),
+                  _hist(pays),
+                ),
+                _card(
+                  tr('Earnings per day · $_label', 'Kita kada araw · $_label'),
+                  _line(daily, dom),
+                ),
               ],
             ),
     );
@@ -717,11 +852,13 @@ class _LinePainter extends CustomPainter {
   TextPainter _tp(String s, double size, Color c, {bool bold = false}) =>
       TextPainter(
         text: TextSpan(
-            text: s,
-            style: TextStyle(
-                fontSize: size,
-                color: c,
-                fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
+          text: s,
+          style: TextStyle(
+            fontSize: size,
+            color: c,
+            fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+          ),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
 
@@ -737,11 +874,12 @@ class _LinePainter extends CustomPainter {
     double y(double val) => top + h - (mx == 0 ? 0 : h * val / mx);
 
     canvas.drawLine(
-        Offset(pad, top + h),
-        Offset(pad + w, top + h),
-        Paint()
-          ..color = Colors.black26
-          ..strokeWidth = 1);
+      Offset(pad, top + h),
+      Offset(pad + w, top + h),
+      Paint()
+        ..color = Colors.black26
+        ..strokeWidth = 1,
+    );
     for (var i = 0; i < n; i++) {
       final d = dom[i];
       if (i == 0 || d % 5 == 0) {
@@ -755,11 +893,12 @@ class _LinePainter extends CustomPainter {
       path.lineTo(x(i), y(v[i]));
     }
     canvas.drawPath(
-        path,
-        Paint()
-          ..color = color
-          ..strokeWidth = 2
-          ..style = PaintingStyle.stroke);
+      path,
+      Paint()
+        ..color = color
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke,
+    );
     final dot = Paint()..color = color;
     for (var i = 0; i < n; i++) {
       if (v[i] > 0) canvas.drawCircle(Offset(x(i), y(v[i])), 3, dot);
@@ -771,9 +910,10 @@ class _LinePainter extends CustomPainter {
       ..strokeWidth = 2;
     for (var yy = top; yy < top + h; yy += 8) {
       canvas.drawLine(
-          Offset(sx, yy),
-          Offset(sx, (yy + 4 > top + h) ? top + h : yy + 4),
-          dash);
+        Offset(sx, yy),
+        Offset(sx, (yy + 4 > top + h) ? top + h : yy + 4),
+        dash,
+      );
     }
     canvas.drawCircle(Offset(sx, y(v[sel])), 5, dot);
     final t = _tp(label, 12, Colors.black87, bold: true);

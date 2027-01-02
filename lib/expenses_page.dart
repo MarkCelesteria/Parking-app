@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -26,10 +28,12 @@ class ExpenseDialog extends StatefulWidget {
 }
 
 class _ExpenseDialogState extends State<ExpenseDialog> {
-  late final _name =
-      TextEditingController(text: widget.initial?.name ?? 'Rent');
+  late final _name = TextEditingController(
+    text: widget.initial?.name ?? 'Rent',
+  );
   late final _value = TextEditingController(
-      text: widget.initial == null ? '' : _fmt(widget.initial!.value));
+    text: widget.initial == null ? '' : _fmt(widget.initial!.value),
+  );
   late final _n = TextEditingController(text: '${widget.initial?.n ?? 1}');
   late bool _pct = widget.initial?.percent ?? false;
   late String _unit = widget.initial?.unit ?? 'month';
@@ -51,7 +55,15 @@ class _ExpenseDialogState extends State<ExpenseDialog> {
     final name = _name.text.trim();
     if (name.isEmpty || v <= 0 || (_pct && v >= 100) || (!_pct && n < 1)) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Enter a name and valid numbers')));
+        SnackBar(
+          content: Text(
+            tr(
+              'Enter a name and valid numbers',
+              'Maglagay ng pangalan at wastong mga bilang',
+            ),
+          ),
+        ),
+      );
       return;
     }
     Navigator.pop(
@@ -77,29 +89,37 @@ class _ExpenseDialogState extends State<ExpenseDialog> {
           children: [
             TextField(
               controller: _name,
-              decoration: const InputDecoration(labelText: 'Name'),
+              decoration: InputDecoration(labelText: tr('Name', 'Pangalan')),
             ),
             const SizedBox(height: 12),
             SegmentedButton<bool>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: false, label: Text('Fixed ₱')),
-                ButtonSegment(value: true, label: Text('% of revenue')),
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  label: Text(tr('Fixed ₱', 'Takdang halaga ₱')),
+                ),
+                ButtonSegment(
+                  value: true,
+                  label: Text(tr('% of revenue', '% ng kita')),
+                ),
               ],
               selected: {_pct},
               onSelectionChanged: (s) => setState(() => _pct = s.first),
             ),
             TextField(
               controller: _value,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: InputDecoration(
-                  labelText: _pct ? 'Percent' : 'Amount ₱'),
+                labelText: _pct ? 'Percent' : 'Amount ₱',
+              ),
             ),
             if (!_pct)
               Row(
                 children: [
-                  const Text('Every'),
+                  Text(tr('Every', 'Bawat')),
                   const SizedBox(width: 8),
                   SizedBox(
                     width: 56,
@@ -112,10 +132,19 @@ class _ExpenseDialogState extends State<ExpenseDialog> {
                   const SizedBox(width: 8),
                   DropdownButton<String>(
                     value: _unit,
-                    items: const [
-                      DropdownMenuItem(value: 'day', child: Text('day(s)')),
-                      DropdownMenuItem(value: 'month', child: Text('month(s)')),
-                      DropdownMenuItem(value: 'year', child: Text('year(s)')),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'day',
+                        child: Text(tr('day(s)', 'araw')),
+                      ),
+                      DropdownMenuItem(
+                        value: 'month',
+                        child: Text(tr('month(s)', 'buwan')),
+                      ),
+                      DropdownMenuItem(
+                        value: 'year',
+                        child: Text(tr('year(s)', 'taon')),
+                      ),
                     ],
                     onChanged: (v) => setState(() => _unit = v ?? 'month'),
                   ),
@@ -131,9 +160,10 @@ class _ExpenseDialogState extends State<ExpenseDialog> {
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
-        FilledButton(onPressed: _save, child: const Text('Save')),
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr('Cancel', 'Kanselahin')),
+        ),
+        FilledButton(onPressed: _save, child: Text(tr('Save', 'I-save'))),
       ],
     );
   }

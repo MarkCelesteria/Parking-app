@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'package:flutter/material.dart';
 
 import 'profile.dart';
@@ -22,7 +24,8 @@ class _ExtraPageState extends State<ExtraPage> {
     final cur = i == null ? null : _l[i];
     final name = TextEditingController(text: cur?.name ?? '');
     final price = TextEditingController(
-        text: cur == null ? '' : _peso(cur.price).substring(1));
+      text: cur == null ? '' : _peso(cur.price).substring(1),
+    );
     final r = await showDialog<ExtraItem>(
       context: context,
       builder: (d) => AlertDialog(
@@ -34,30 +37,43 @@ class _ExtraPageState extends State<ExtraPage> {
               controller: name,
               autofocus: true,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Name'),
+              decoration: InputDecoration(labelText: tr('Name', 'Pangalan')),
             ),
             TextField(
               controller: price,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Amount ₱'),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: tr('Amount ₱', 'Halaga ₱'),
+              ),
             ),
           ],
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(d),
+            child: Text(tr('Cancel', 'Kanselahin')),
+          ),
           FilledButton(
             onPressed: () {
               final p = double.tryParse(price.text.trim());
               if (name.text.trim().isEmpty || p == null || p <= 0) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Enter a name and an amount')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      tr(
+                        'Enter a name and an amount',
+                        'Maglagay ng pangalan at halaga',
+                      ),
+                    ),
+                  ),
+                );
                 return;
               }
               Navigator.pop(d, ExtraItem(name.text.trim(), p));
             },
-            child: const Text('Save'),
+            child: Text(tr('Save', 'I-save')),
           ),
         ],
       ),
@@ -76,16 +92,24 @@ class _ExtraPageState extends State<ExtraPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Extra payments'),
+        title: Text(tr('Extra payments', 'Mga dagdag na bayad')),
         actions: [
           IconButton(
-              icon: const Icon(Icons.add),
-              tooltip: 'Add',
-              onPressed: () => _edit(null)),
+            icon: const Icon(Icons.add),
+            tooltip: tr('Add', 'Idagdag'),
+            onPressed: () => _edit(null),
+          ),
         ],
       ),
       body: _l.isEmpty
-          ? const Center(child: Text('No extra payments yet. Tap + to add one.'))
+          ? Center(
+              child: Text(
+                tr(
+                  'No extra payments yet. Tap + to add one.',
+                  'Wala pang dagdag na bayad. Pindutin ang + para magdagdag.',
+                ),
+              ),
+            )
           : ListView(
               children: [
                 for (var i = 0; i < _l.length; i++)

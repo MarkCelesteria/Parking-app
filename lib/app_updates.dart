@@ -426,7 +426,7 @@ class _UpdateState extends State<UpdatePage> with WidgetsBindingObserver {
                 ),
                 label: Text(
                   windowsFolder != null
-                      ? 'Show new version'
+                      ? tr('Show new version', 'Ipakita ang bagong bersiyon')
                       : permission
                       ? tr('Open Android settings', 'Buksan ang mga setting')
                       : ready

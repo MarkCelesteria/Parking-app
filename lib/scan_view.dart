@@ -11,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'db.dart';
 import 'scanner.dart';
 import 'ocr.dart';
+import 'settings.dart';
+import 'frame_quality.dart';
 
 import 'package:image/image.dart' as im;
 
@@ -47,6 +49,32 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
   final _reads = LiveReads();
   final _repeat = RepeatGuard();
   final _clock = Stopwatch()..start();
+  final _quality = FrameQuality();
+  bool get _adaptive => AppDb.instance.profile.on('adaptive');
+  int _nextThermal = 0;
+  bool _skipped = false;
+  String get _hint => switch (_quality.hint) {
+    FrameHint.dark => tr('Too dark · add light', 'Madilim · dagdagan ang ilaw'),
+    FrameHint.glare => tr(
+      'Glare · tilt slightly',
+      'May silaw · ikiling nang kaunti',
+    ),
+    FrameHint.steady => tr('Hold steady', 'Huwag igalaw'),
+    FrameHint.focus => tr('Check focus', 'Linawin ang kuha'),
+    FrameHint.closer => tr(
+      'Center plate · move closer',
+      'Ilapit at igitna ang plaka',
+    ),
+  };
+  Future<void> _thermal(CameraController cam) async {
+    try {
+      final level = await DevicePrefs.native.invokeMethod<int>('thermal');
+      if (mounted && _cam == cam) _quality.warm = (level ?? 0) >= 3;
+    } catch (_) {
+      /* Use timing alone when thermal status is unavailable. */
+    }
+  }
+
   bool _preparing = true;
   int? _lastDecisionMs;
   bool get _boost => AppDb.instance.profile.on('boost');
@@ -56,19 +84,20 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
   double _zoom = 1, _maxZoom = 1;
   int get _repeatMs =>
       AppDb.instance.profile.number('cooldown', 3).clamp(1, 600) * 1000;
-  static Future<Uint8List> _crop(InputImage img) => Isolate.run(() {
-    final m = img.metadata!;
-    final gray = im.Image.fromBytes(
-      width: m.size.width.toInt(),
-      height: m.size.height.toInt(),
-      numChannels: 1,
-      bytes: img.bytes!.buffer,
-    );
-    return im.encodeJpg(
-      im.copyRotate(gray, angle: m.rotation.rawValue),
-      quality: 80,
-    );
-  });
+  static Future<Uint8List> _crop(InputImage img, bool compact) =>
+      Isolate.run(() {
+        final m = img.metadata!;
+        final gray = im.Image.fromBytes(
+          width: m.size.width.toInt(),
+          height: m.size.height.toInt(),
+          numChannels: 1,
+          bytes: img.bytes!.buffer,
+        );
+        return im.encodeJpg(
+          im.copyRotate(gray, angle: m.rotation.rawValue),
+          quality: compact ? 58 : 80,
+        );
+      });
 
   Set<String> _known = {};
   bool _busy = false;
@@ -79,7 +108,7 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
   Timer? _idle;
   int _lastHit = 0;
   int _knownRevision = 0;
-  String _msg = 'Starting camera...';
+  String _msg = tr('Starting camera...', 'Binubuksan ang kamera…');
   double _ar = switch (AppDb.instance.profile.camRes) {
     'high' => 16 / 9,
     _ => 4 / 3,
@@ -102,7 +131,8 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
     unawaited(
       _scanner.prepare().then((_) {
         _preparing = false;
-        if (mounted && _cam != null) setState(() => _msg = 'Point at a plate');
+        if (mounted && _cam != null)
+          setState(() => _msg = tr('Point at a plate', 'Itutok sa plaka'));
       }),
     );
     _loadKnown();
@@ -190,7 +220,9 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
       opening = null;
       setState(() {
         _cam = c;
-        _msg = _preparing ? 'Getting scanner ready…' : 'Point at a plate';
+        _msg = _preparing
+            ? tr('Getting scanner ready…', 'Inihahanda ang scanner…')
+            : tr('Point at a plate', 'Itutok sa plaka');
       });
       SharedPreferences.getInstance().then(
         (sp) => sp.setDouble(_arKey, c.value.aspectRatio),
@@ -262,11 +294,16 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
     _reads.clear();
     _autoTorch = false;
     _darkFrames = 0;
+    _quality.reset();
+    _nextThermal = 0;
     final c = _cam;
     if (c == null || !mounted) return;
     setState(() {
       _cam = null;
-      _msg = 'Camera off · tap to turn on';
+      _msg = tr(
+        'Camera off · tap to turn on',
+        'Patay ang kamera · pindutin para buksan',
+      );
     });
     _closing = () async {
       try {
@@ -284,7 +321,7 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
       _resumeCamera = true;
       return;
     }
-    setState(() => _msg = 'Starting camera...');
+    setState(() => _msg = tr('Starting camera...', 'Binubuksan ang kamera…'));
     _loadKnown();
     _init();
   }
@@ -336,17 +373,8 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
     if (cw < 16 || ch < 16) return null;
 
     // Check exposure on a small grid before allocating and copying the crop.
-    var sum = 0, cnt = 0;
-    final dx = (cw ~/ 48).clamp(1, cw);
-    final dy = (ch ~/ 48).clamp(1, ch);
-    for (var y = 0; y < ch; y += dy) {
-      final s = (y0 + y) * stride + x0;
-      for (var x = 0; x < cw; x += dx) {
-        sum += src[s + x];
-        cnt++;
-      }
-    }
-    final mean = sum / cnt;
+    _quality.measure(src, y0 * stride + x0, stride, cw, ch);
+    final mean = _quality.mean;
     if (AppDb.instance.profile.on('autoLight') && !widget.torch) {
       _darkFrames = mean < 50 ? _darkFrames + 1 : 0;
       if (!_autoTorch && _darkFrames >= 3) {
@@ -358,6 +386,14 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
       }
     }
     if (mean < (_boost ? 16 : 32)) return null;
+    if (_adaptive &&
+        !_quality.shouldRead(
+          _clock.elapsedMilliseconds,
+          candidate: _reads.votes.frames.isNotEmpty,
+        )) {
+      _skipped = true;
+      return null;
+    }
     final out = Uint8List(cw * ch * 3 ~/ 2);
     var o = 0;
     for (var y = 0; y < ch; y++) {
@@ -366,7 +402,8 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
       o += cw;
     }
     // Compare natural readings with contrast-enhanced ones on alternate frames.
-    if ((_boost || mean < 85) && ++_frame % 2 == 0) enhanceLuma(out, cw * ch);
+    if ((_boost || _adaptive || mean < 85) && ++_frame % 2 == 0)
+      enhanceLuma(out, cw * ch);
 
     final uv = stride * h;
     for (var y = 0; y < ch ~/ 2; y++) {
@@ -374,13 +411,18 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
       out.setRange(o, o + cw, src, s);
       o += cw;
     }
+    final reduce =
+        _adaptive &&
+        _quality.reduce(cw, ch, candidate: _reads.votes.frames.isNotEmpty);
+    final rw = reduce ? ((cw ~/ 2) & ~1) : cw,
+        rh = reduce ? ((ch ~/ 2) & ~1) : ch;
     return InputImage.fromBytes(
-      bytes: out,
+      bytes: reduce ? halfNv21(out, cw, ch) : out,
       metadata: InputImageMetadata(
-        size: Size(cw.toDouble(), ch.toDouble()),
+        size: Size(rw.toDouble(), rh.toDouble()),
         rotation: rot,
         format: InputImageFormat.nv21,
-        bytesPerRow: cw,
+        bytesPerRow: rw,
       ),
     );
   }
@@ -397,7 +439,13 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
     if (!_reads.takeFrame(now)) return;
     _busy = true;
     try {
+      if (_adaptive && now >= _nextThermal) {
+        _nextThermal = now + 15000;
+        unawaited(_thermal(cam));
+      }
+      _skipped = false;
       final img = _toInput(f);
+      if (_skipped) return;
       final plate = img == null
           ? null
           : await _scanner.read(img, enhanced: _boost, known: _known);
@@ -406,6 +454,7 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
         return;
       }
       final finished = _clock.elapsedMilliseconds;
+      if (_adaptive && img != null) _quality.timed(finished - now);
       if (plate != null &&
           _repeat.sameVehicle(plate) &&
           _repeat.blocked(plate, finished, _repeatMs)) {
@@ -421,8 +470,11 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
         unmodified: _scanner.unmodified,
       );
       if (plate == null || img == null) {
-        if (finished - _lastHit > 1000 && _msg != 'Point at a plate') {
-          setState(() => _msg = 'Point at a plate');
+        final next = AppDb.instance.profile.on('guidance')
+            ? _hint
+            : tr('Point at a plate', 'Itutok sa plaka');
+        if (finished - _lastHit > 1000 && _msg != next) {
+          setState(() => _msg = next);
         }
         return;
       }
@@ -446,10 +498,16 @@ class _ScanViewState extends State<ScanView> with WidgetsBindingObserver {
       if (profile.on('confidence')) {
         setState(() => _lastDecisionMs = decision.elapsedMs);
       }
+      Future<Uint8List>? crop;
       final saved = await widget.onPlate(
         win,
         alts,
-        profile.on('photo') && !profile.isJoin ? () => _crop(img) : null,
+        (profile.on('photo') || profile.on('compare')) && !profile.isJoin
+            ? () => crop ??= _crop(
+                img,
+                profile.on('compact') && profile.on('photo'),
+              )
+            : null,
         decision.review || alts.isNotEmpty,
       );
       if (!mounted || cam != _cam) return;

@@ -26,6 +26,12 @@ class MainActivity : FlutterActivity() {
             try {
                 when(call.method) {
                     "updateDirectory" -> result.success(updates.directory())
+                    "cacheBytes" -> Thread {
+                        val size = runCatching { cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
+                        runOnUiThread { result.success(size) }
+                    }.start()
+                    "thermal" -> result.success(if (Build.VERSION.SDK_INT >= 29)
+                        getSystemService(android.os.PowerManager::class.java).currentThermalStatus else 0)
                     "cleanInstalledUpdate" -> background(result) { updates.cleanInstalledUpdate() }
                     "canInstallUpdate" -> result.success(updates.canInstall())
                     "allowUpdate" -> { updates.requestPermission(); result.success(null) }

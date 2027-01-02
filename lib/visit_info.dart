@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'package:flutter/material.dart';
 
 import 'db.dart';
@@ -37,16 +39,21 @@ String ymd(int ms) {
 /// One-line details of a visit, based on what the profile records.
 String visitInfo(Visit v, Profile p) {
   final parts = <String>[];
-  parts.add(kVehicleTypes[v.vtype] ?? 'Car');
+  parts.add(switch (v.vtype) {
+    'motorcycle' => tr('Motorcycle', 'Motor'),
+    'tricycle' => tr('Tricycle', 'Traysikel'),
+    'truck' => tr('Truck', 'Trak'),
+    _ => tr('Car', 'Kotse'),
+  });
   if (p.simple) {
     if (p.scanTime) parts.add(hm(v.scanAt));
     return parts.join(' · ');
   }
-  if (p.isExempt(v.plate)) parts.add('exempt');
-  if (p.scanTime) parts.add('in ${hm(v.scanAt)}');
+  if (p.isExempt(v.plate)) parts.add(tr('exempt', 'libre'));
+  if (p.scanTime) parts.add('${tr("in", "pasok")} ${hm(v.scanAt)}');
   if (p.mode == PayMode.hours) {
     if (v.paidAt != null) {
-      parts.add('out ${hm(v.paidAt!)}');
+      parts.add('${tr("out", "labas")} ${hm(v.paidAt!)}');
       parts.add(
         minText(
           ((v.paidAt! - v.scanAt) / 60000).ceil().clamp(1, 1 << 30).toInt(),
@@ -54,7 +61,7 @@ String visitInfo(Visit v, Profile p) {
       );
     }
   } else if (p.paidTime && v.paidAt != null) {
-    parts.add('paid ${hm(v.paidAt!)}');
+    parts.add('${tr("paid", "bayad")} ${hm(v.paidAt!)}');
   }
   if (v.paid && p.subscription && v.paidAt == null && !p.isExempt(v.plate)) {
     parts.add(
@@ -64,7 +71,7 @@ String visitInfo(Visit v, Profile p) {
     );
   }
   if (!v.paid && v.paidAt != null && p.mode != PayMode.day) {
-    parts.add('expired');
+    parts.add(tr('expired', 'tapos na'));
   }
   if (p.showPrices && p.hasPrice && v.amount > 0)
     parts.add('₱${v.amount.toStringAsFixed(0)}');
@@ -75,8 +82,8 @@ String payLabel(Profile p, Visit v) {
   final pv = dueNow(p, v);
   final price = pv > 0 ? ' · ₱${pv.toStringAsFixed(0)}' : '';
   return switch (p.mode) {
-    PayMode.day => 'Mark paid$price',
-    PayMode.hours => 'Out$price',
+    PayMode.day => tr('Mark paid$price', 'Bayad na$price'),
+    PayMode.hours => tr('Out$price', 'Labas$price'),
   };
 }
 
@@ -261,7 +268,7 @@ class _UnpaidDialogState extends State<UnpaidDialog> {
                           if (r.due > 0) Text(_peso(r.due)),
                           TextButton(
                             onPressed: () => _payOne(r),
-                            child: const Text('Mark paid'),
+                            child: Text(tr('Mark paid', 'Markahang bayad')),
                           ),
                         ],
                       ),
@@ -282,7 +289,7 @@ class _UnpaidDialogState extends State<UnpaidDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
+          child: Text(tr('Close', 'Isara')),
         ),
         FilledButton(
           onPressed: _payAll,

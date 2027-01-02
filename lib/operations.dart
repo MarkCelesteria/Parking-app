@@ -62,14 +62,14 @@ Future<String?> _ask(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(d),
-          child: const Text('Cancel'),
+          child: Text(tr('Cancel', 'Kanselahin')),
         ),
         FilledButton(
           onPressed: () {
             if (text.trim().isNotEmpty && (!money || cents(text) != null))
               Navigator.pop(d, text.trim());
           },
-          child: const Text('Confirm'),
+          child: Text(tr('Confirm', 'Kumpirmahin')),
         ),
       ],
     ),
@@ -104,7 +104,9 @@ Future<Visit?> collect(
             off != null &&
             off <= (percent ? 10000 : base);
         return AlertDialog(
-          title: Text('Checkout · ${visit.plate}'),
+          title: Text(
+            tr('Checkout · ${visit.plate}', 'Bayaran · ${visit.plate}'),
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -115,7 +117,9 @@ Future<Visit?> collect(
                   const SizedBox(height: 14),
                   DropdownButtonFormField<String>(
                     initialValue: method,
-                    decoration: const InputDecoration(labelText: 'Paid by'),
+                    decoration: InputDecoration(
+                      labelText: tr('Paid by', 'Paraan ng bayad'),
+                    ),
                     items: [
                       for (final m in [
                         'Cash',
@@ -134,7 +138,7 @@ Future<Visit?> collect(
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Discount',
+                      labelText: tr('Discount', 'Diskuwento'),
                       suffixIcon: TextButton(
                         onPressed: () => set(() => percent = !percent),
                         child: Text(percent ? '%' : '₱'),
@@ -149,24 +153,30 @@ Future<Visit?> collect(
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      decoration: const InputDecoration(
-                        labelText: 'Received · ₱',
-                        hintText: 'Exact amount',
+                      decoration: InputDecoration(
+                        labelText: tr('Received · ₱', 'Natanggap · ₱'),
+                        hintText: tr('Exact amount', 'Eksaktong halaga'),
                       ),
                       onChanged: (v) => set(() => tender = v),
                     ),
                     if (paid != null)
                       Text(
                         paid < amount
-                            ? 'Insufficient cash'
-                            : 'Change · ${cash(paid - amount)}',
+                            ? tr('Insufficient cash', 'Kulang ang ibinayad')
+                            : tr(
+                                'Change · ${cash(paid - amount)}',
+                                'Sukli · ${cash(paid - amount)}',
+                              ),
                       ),
                   ],
                 ],
                 if (qr.isNotEmpty && (method != 'Cash' || !options)) ...[
                   Image.memory(base64Decode(qr), height: 180),
-                  const Text(
-                    'Check the transfer in your payment app before confirming.',
+                  Text(
+                    tr(
+                      'Check the transfer in your payment app before confirming.',
+                      'Suriin muna ang transaksiyon sa app na ginamit sa pagbabayad.',
+                    ),
                   ),
                 ],
               ],
@@ -175,11 +185,11 @@ Future<Visit?> collect(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(d),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel', 'Kanselahin')),
             ),
             FilledButton(
               onPressed: !ok ? null : () => Navigator.pop(d, amount),
-              child: const Text('Confirm payment'),
+              child: Text(tr('Confirm payment', 'Kumpirmahin ang bayad')),
             ),
           ],
         );
@@ -196,7 +206,13 @@ Future<Visit?> collect(
         : 'Discount PHP ${((base - charge) / 100).toStringAsFixed(2)}',
   );
   if (identical(v, visit)) {
-    _say(context, 'Record changed. Check its current payment.');
+    _say(
+      context,
+      tr(
+        'Record changed. Check its current payment.',
+        'Nagbago ang tala. Suriin ang kasalukuyang bayad.',
+      ),
+    );
     return null;
   }
   if (p.on('receipts')) {
@@ -224,12 +240,12 @@ Future<void> _receipt(BuildContext c, Profile p, DataRowMap row) async {
   final action = await showDialog<String>(
     context: c,
     builder: (d) => AlertDialog(
-      title: const Text('Payment record'),
+      title: Text(tr('Payment record', 'Tala ng bayad')),
       content: Text(lines.join('\n')),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(d),
-          child: const Text('Done'),
+          child: Text(tr('Done', 'Tapos')),
         ),
         if (Platform.isAndroid)
           TextButton(
@@ -238,7 +254,7 @@ Future<void> _receipt(BuildContext c, Profile p, DataRowMap row) async {
           ),
         FilledButton(
           onPressed: () => Navigator.pop(d, 'pdf'),
-          child: const Text('Share PDF'),
+          child: Text(tr('Share PDF', 'Ibahagi ang PDF')),
         ),
       ],
     ),
@@ -277,14 +293,20 @@ Future<void> _receipt(BuildContext c, Profile p, DataRowMap row) async {
           ) ??
           {};
       if (devices.isEmpty) {
-        _say(c, 'Pair a Bluetooth ESC/POS printer in Android settings first.');
+        _say(
+          c,
+          tr(
+            'Pair a Bluetooth ESC/POS printer in Android settings first.',
+            'Magkonekta muna ng Bluetooth ESC/POS printer sa mga setting ng Android.',
+          ),
+        );
         return;
       }
       if (!c.mounted) return;
       final address = await showDialog<String>(
         context: c,
         builder: (d) => SimpleDialog(
-          title: const Text('Choose printer'),
+          title: Text(tr('Choose printer', 'Pumili ng printer')),
           children: [
             for (final e in devices.entries)
               SimpleDialogOption(
@@ -305,7 +327,13 @@ Future<void> _receipt(BuildContext c, Profile p, DataRowMap row) async {
         });
     }
   } catch (_) {
-    _say(c, 'Could not send the receipt. Try again from Tools.');
+    _say(
+      c,
+      tr(
+        'Could not send the receipt. Try again from Tools.',
+        'Hindi maipadala ang resibo. Subukan muli sa Mga gamit.',
+      ),
+    );
   }
 }
 
@@ -337,7 +365,8 @@ Future<void> _assign(String space, String plate, String state) async {
         where: 'space=? AND plate<>?',
         whereArgs: [space, plate],
       );
-      if (conflict.isNotEmpty) throw StateError('Space occupied');
+      if (conflict.isNotEmpty)
+        throw StateError(tr('Space occupied', 'May gumagamit na ng puwesto'));
       await t.delete('spaces', where: 'plate=?', whereArgs: [plate]);
       await t.insert('spaces', {
         'space': space,
@@ -361,7 +390,13 @@ Future<void> handleParking(BuildContext c, Profile p, Visit v) async {
   String? chosen;
   if (gate == 'out') {
     if (current == null) {
-      _say(c, 'No space assigned to ${v.plate}');
+      _say(
+        c,
+        tr(
+          'No space assigned to ${v.plate}',
+          'Walang puwestong nakatalaga sa ${v.plate}',
+        ),
+      );
       return;
     }
     chosen = 'Exit';
@@ -369,12 +404,21 @@ Future<void> handleParking(BuildContext c, Profile p, Visit v) async {
     chosen = current!['space'] as String;
   } else if (gate == 'in') {
     if (current != null) {
-      _say(c, 'Already in ${current["space"]}');
+      _say(
+        c,
+        tr('Already in ${current["space"]}', 'Nasa ${current["space"]} na'),
+      );
       return;
     }
     chosen = free.firstOrNull;
     if (chosen == null) {
-      _say(c, 'Lot full · visit recorded without a space');
+      _say(
+        c,
+        tr(
+          'Lot full · visit recorded without a space',
+          'Puno na · naitala nang walang puwesto',
+        ),
+      );
       return;
     }
   } else {
@@ -392,7 +436,7 @@ Future<void> handleParking(BuildContext c, Profile p, Visit v) async {
             if (current != null)
               FilledButton(
                 onPressed: () => Navigator.pop(d, 'Exit'),
-                child: const Text('Release space'),
+                child: Text(tr('Release space', 'Bakantehin ang puwesto')),
               ),
             Text('${free.length} available'),
             Wrap(
@@ -465,11 +509,17 @@ class _OperationsState extends State<OperationsPage> {
 
   Future<void> spaceDialog(String space, DataRowMap? r) async {
     if (r == null) {
-      final name = await _ask(context, 'Reserve $space for plate');
+      final name = await _ask(
+        context,
+        tr('Reserve $space for plate', 'Ireserba ang $space para sa plaka'),
+      );
       if (name == null || normalizePlate(name).isEmpty) return;
       final plate = normalizePlate(name);
       if (spaces.any((r) => r['plate'] == plate)) {
-        _say(context, 'Plate already has a space');
+        _say(
+          context,
+          tr('Plate already has a space', 'May puwesto na ang plaka'),
+        );
         return;
       }
       await _assign(space, plate, 'Reserved');
@@ -482,16 +532,16 @@ class _OperationsState extends State<OperationsPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(d),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel', 'Kanselahin')),
             ),
             if (r['state'] == 'Reserved')
               TextButton(
                 onPressed: () => Navigator.pop(d, 'Parked'),
-                child: const Text('Arrived'),
+                child: Text(tr('Arrived', 'Dumating')),
               ),
             FilledButton(
               onPressed: () => Navigator.pop(d, 'free'),
-              child: const Text('Release'),
+              child: Text(tr('Release', 'Palayain')),
             ),
           ],
         ),
@@ -527,14 +577,19 @@ class _OperationsState extends State<OperationsPage> {
           ),
         const SizedBox(height: 10),
         TextField(
-          decoration: const InputDecoration(
-            labelText: 'Find plate or space',
+          decoration: InputDecoration(
+            labelText: tr('Find plate or space', 'Maghanap ng plaka o puwesto'),
             prefixIcon: Icon(Icons.search),
           ),
           onChanged: (v) => setState(() => search = normalizePlate(v)),
         ),
         const SizedBox(height: 8),
-        const Text('Tap an empty space to reserve it.'),
+        Text(
+          tr(
+            'Tap an empty space to reserve it.',
+            'Pindutin ang bakanteng puwesto para ireserba ito.',
+          ),
+        ),
         Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -563,8 +618,8 @@ class _OperationsState extends State<OperationsPage> {
                         Text(s),
                         FittedBox(child: Text('${map[s]?["plate"] ?? "Free"}')),
                         if (map[s]?['state'] == 'Reserved')
-                          const Text(
-                            'Reserved',
+                          Text(
+                            tr('Reserved', 'Nakareserba'),
                             style: TextStyle(fontSize: 10),
                           ),
                       ],
@@ -589,7 +644,9 @@ class _OperationsState extends State<OperationsPage> {
   Future<void> shift(DataRowMap? current) async {
     final input = await _ask(
       context,
-      current == null ? 'Opening cash · ₱' : 'Counted cash · ₱',
+      current == null
+          ? tr('Opening cash · ₱', 'Panimulang pera · ₱')
+          : tr('Counted cash · ₱', 'Nabilang na pera · ₱'),
       money: true,
     );
     if (input == null) return;
@@ -646,18 +703,25 @@ class _OperationsState extends State<OperationsPage> {
     return Column(
       children: [
         if (p.on('shift')) ...[
-          const Text(
-            'Drawer totals include cash payments and refunds recorded at this Host checkout. Count other collections separately.',
+          Text(
+            tr(
+              'Drawer totals include cash payments and refunds recorded at this Host checkout. Count other collections separately.',
+              'Kasama sa kaha ang mga bayad na cash at ibinalik na pera sa Host na ito. Bilangin nang hiwalay ang iba pang koleksyon.',
+            ),
           ),
           ListTile(
             title: Text(
               open == null
-                  ? 'No open shift'
+                  ? tr('No open shift', 'Walang bukas na shift')
                   : 'Expected · ${cash(expected(open))}',
             ),
             trailing: FilledButton(
               onPressed: () => shift(open),
-              child: Text(open == null ? 'Open shift' : 'Close shift'),
+              child: Text(
+                open == null
+                    ? tr('Open shift', 'Buksan ang shift')
+                    : tr('Close shift', 'Isara ang shift'),
+              ),
             ),
           ),
           for (final s in shifts.where((r) => r['end'] != null).take(5))
@@ -673,8 +737,11 @@ class _OperationsState extends State<OperationsPage> {
               ),
             ),
         ],
-        const Text(
-          'Refunds are separate ledger entries. Original visit amounts remain in gross reports.',
+        Text(
+          tr(
+            'Refunds are separate ledger entries. Original visit amounts remain in gross reports.',
+            'Hiwalay ang tala ng isinauling pera. Kasama pa rin sa kabuuang ulat ang orihinal na halaga.',
+          ),
         ),
         for (final r in ledger.take(150))
           ListTile(
@@ -689,12 +756,16 @@ class _OperationsState extends State<OperationsPage> {
                     r['method'] != 'Advance'
                 ? TextButton(
                     onPressed: () => refund(r),
-                    child: const Text('Refund'),
+                    child: Text(tr('Refund', 'Isauli ang bayad')),
                   )
                 : null,
           ),
         if (ledger.isEmpty)
-          const ListTile(title: Text('No checkout payments yet')),
+          ListTile(
+            title: Text(
+              tr('No checkout payments yet', 'Wala pang bayad sa kaha'),
+            ),
+          ),
       ],
     );
   }
@@ -729,17 +800,27 @@ class _OperationsState extends State<OperationsPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Today · ${counts[today] ?? 0} visits',
+          tr(
+            'Today · ${counts[today] ?? 0} visits',
+            'Ngayon · ${counts[today] ?? 0} pagbisita',
+          ),
           style: Theme.of(context).textTheme.titleLarge,
         ),
-        Text('Yesterday · ${counts[previous] ?? 0} visits'),
+        Text(
+          tr(
+            'Yesterday · ${counts[previous] ?? 0} visits',
+            'Kahapon · ${counts[previous] ?? 0} pagbisita',
+          ),
+        ),
         if (!p.simple) ...[
           Text(
             'Visit payments · ${cash(total)} today · ${cash(dates[previous] ?? 0)} yesterday',
           ),
-          Text('Unpaid today · $unpaid'),
+          Text(tr('Unpaid today · $unpaid', 'Hindi bayad ngayon · $unpaid')),
           if (goal > 0) ...[
-            Text('Daily goal · ${cash(goal)}'),
+            Text(
+              tr('Daily goal · ${cash(goal)}', 'Target ngayon · ${cash(goal)}'),
+            ),
             LinearProgressIndicator(
               value: (total / goal).clamp(0, 1).toDouble(),
             ),
@@ -751,14 +832,20 @@ class _OperationsState extends State<OperationsPage> {
             'Peak arrival hour · ${peak.first.key}:00 · ${peak.first.value} visits',
           ),
         const SizedBox(height: 10),
-        const Text('Repeat visits · all retained records'),
+        Text(
+          tr(
+            'Repeat visits · all retained records',
+            'Balik na pagbisita · lahat ng tala',
+          ),
+        ),
         for (final e in top.take(5))
           ListTile(
             dense: true,
             title: Text(e.key),
             trailing: Text('${e.value} visits'),
           ),
-        if (top.isEmpty) const Text('No repeat visits yet'),
+        if (top.isEmpty)
+          Text(tr('No repeat visits yet', 'Wala pang bumabalik')),
         Wrap(
           spacing: 8,
           children: [
@@ -781,7 +868,11 @@ class _OperationsState extends State<OperationsPage> {
                                 Platform.isLinux ||
                                 Platform.isMacOS)
                               await File(path).writeAsBytes(content);
-                            if (mounted) _say(context, 'Export saved');
+                            if (mounted)
+                              _say(
+                                context,
+                                tr('Export saved', 'Na-save ang ulat'),
+                              );
                           }
                         } catch (e) {
                           if (mounted)
@@ -808,7 +899,7 @@ class _OperationsState extends State<OperationsPage> {
     );
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tools'),
+        title: Text(tr('Tools', 'Mga gamit')),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
@@ -819,18 +910,39 @@ class _OperationsState extends State<OperationsPage> {
               padding: const EdgeInsets.all(12),
               children: [
                 if (p.on('parking'))
-                  panel('Parking spaces', Icons.local_parking, parking),
+                  panel(
+                    tr('Parking spaces', 'Mga puwesto'),
+                    Icons.local_parking,
+                    parking,
+                  ),
                 if (p.usesCheckout)
-                  panel('Checkout history', Icons.receipt_long, payments),
+                  panel(
+                    tr('Checkout history', 'Kasaysayan ng bayad'),
+                    Icons.receipt_long,
+                    payments,
+                  ),
                 if (p.on('reports'))
-                  panel('Dashboard and exports', Icons.insights, reports),
+                  panel(
+                    tr('Dashboard and exports', 'Buod at pag-export'),
+                    Icons.insights,
+                    reports,
+                  ),
                 if (p.on('reminders') && !p.simple)
                   panel(
-                    'Expiring this week · ${subs.length}',
+                    tr(
+                      'Expiring this week · ${subs.length}',
+                      'Matatapos ngayong linggo · ${subs.length}',
+                    ),
                     Icons.notifications_outlined,
                     () => Column(
                       children: [
-                        if (subs.isEmpty) const Text('No upcoming renewals'),
+                        if (subs.isEmpty)
+                          Text(
+                            tr(
+                              'No upcoming renewals',
+                              'Walang malapit nang mag-expire',
+                            ),
+                          ),
                         for (final s in subs)
                           ListTile(
                             title: Text('${s["plate"]}'),
@@ -841,11 +953,17 @@ class _OperationsState extends State<OperationsPage> {
                   ),
                 if (p.on('photo'))
                   panel(
-                    'Plate photos',
+                    tr('Plate photos', 'Mga larawan ng plaka'),
                     Icons.photo_library_outlined,
                     () => Column(
                       children: [
-                        if (photos.isEmpty) const Text('No saved photos'),
+                        if (photos.isEmpty)
+                          Text(
+                            tr(
+                              'No saved photos',
+                              'Walang naka-save na larawan',
+                            ),
+                          ),
                         for (final r in photos)
                           ListTile(
                             title: Text('${r["plate"]} · ${r["day"]}'),
@@ -871,15 +989,20 @@ class _OperationsState extends State<OperationsPage> {
                                 final ok = await showDialog<bool>(
                                   context: context,
                                   builder: (d) => AlertDialog(
-                                    title: const Text('Delete photo?'),
+                                    title: Text(
+                                      tr(
+                                        'Delete photo?',
+                                        'Burahin ang larawan?',
+                                      ),
+                                    ),
                                     actions: [
                                       TextButton(
                                         onPressed: () => Navigator.pop(d),
-                                        child: const Text('Cancel'),
+                                        child: Text(tr('Cancel', 'Kanselahin')),
                                       ),
                                       FilledButton(
                                         onPressed: () => Navigator.pop(d, true),
-                                        child: const Text('Delete'),
+                                        child: Text(tr('Delete', 'Burahin')),
                                       ),
                                     ],
                                   ),
@@ -900,11 +1023,12 @@ class _OperationsState extends State<OperationsPage> {
                   ),
                 if (p.on('audit'))
                   panel(
-                    'Activity log',
+                    tr('Activity log', 'Tala ng aktibidad'),
                     Icons.history,
                     () => Column(
                       children: [
-                        if (events.isEmpty) const Text('No activity yet'),
+                        if (events.isEmpty)
+                          Text(tr('No activity yet', 'Wala pang aktibidad')),
                         for (final e in events)
                           ListTile(
                             title: Text('${e["detail"]}'),

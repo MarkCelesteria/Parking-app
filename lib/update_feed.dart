@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
-const installedVersion = '2.1.1';
+const installedVersion = '2.2.0';
 const repository = 'MarkCelesteria/Parking-app';
 const latestEndpoint =
     'https://api.github.com/repos/$repository/releases/latest';

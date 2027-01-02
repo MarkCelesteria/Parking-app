@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -37,11 +39,12 @@ class _JoinPageState extends State<JoinPage> {
   }
 
   void _search() => SyncService.instance.discover((l) {
-        if (mounted) setState(() => _hosts = l);
-      });
+    if (mounted) setState(() => _hosts = l);
+  });
 
   Future<void> _open() async {
-    final p = await ProfileStore.load(0) ?? Profile.join();
+    final p = await ProfileStore.load(0);
+    if (p == null || !p.isJoin || p.name.trim().isEmpty || !mounted) return;
     await AppDb.instance.use(p);
     if (mounted) widget.onOpen(context, p);
   }
@@ -50,7 +53,12 @@ class _JoinPageState extends State<JoinPage> {
     final u = _user.text.trim();
     if (u.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Enter your username first')));
+        SnackBar(
+          content: Text(
+            tr('Enter your username first', 'Ilagay muna ang iyong username'),
+          ),
+        ),
+      );
       return;
     }
     final sp = await SharedPreferences.getInstance();
@@ -63,16 +71,24 @@ class _JoinPageState extends State<JoinPage> {
         final go = await showDialog<bool>(
           context: context,
           builder: (d) => AlertDialog(
-            title: const Text('Erase unsynced data?'),
+            title: Text(
+              tr(
+                'Erase unsynced data?',
+                'Burahin ang hindi pa naipapadalang tala?',
+              ),
+            ),
             content: Text(
-                'This phone has scans not sent to ${_pairedName ?? 'the previous host'} yet. Joining ${h.name} will erase them.'),
+              'This phone has scans not sent to ${_pairedName ?? 'the previous host'} yet. Joining ${h.name} will erase them.',
+            ),
             actions: [
               TextButton(
-                  onPressed: () => Navigator.pop(d, false),
-                  child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(d, false),
+                child: Text(tr('Cancel', 'Kanselahin')),
+              ),
               FilledButton(
-                  onPressed: () => Navigator.pop(d, true),
-                  child: const Text('Erase and join')),
+                onPressed: () => Navigator.pop(d, true),
+                child: Text(tr('Erase and join', 'Burahin at sumali')),
+              ),
             ],
           ),
         );
@@ -95,7 +111,7 @@ class _JoinPageState extends State<JoinPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Join')),
+      appBar: AppBar(title: Text(tr('Join', 'Sumali'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -106,16 +122,24 @@ class _JoinPageState extends State<JoinPage> {
             builder: (_, s, _) => Center(
               child: Text(
                 _hosts.isEmpty
-                    ? (s.isEmpty ? 'Searching for nearby hosts...' : s)
-                    : 'Tap a host to join',
+                    ? (s.isEmpty
+                          ? tr(
+                              'Searching for nearby hosts...',
+                              'Naghahanap ng Host…',
+                            )
+                          : s)
+                    : tr('Tap a host to join', 'Pumili ng Host para sumali'),
                 textAlign: TextAlign.center,
               ),
             ),
           ),
           const SizedBox(height: 8),
-          const Center(
+          Center(
             child: Text(
-              'The Host must have its sync icon turned on.',
+              tr(
+                'The Host must have its sync icon turned on.',
+                'Kailangang buksan ng Host ang sync.',
+              ),
               textAlign: TextAlign.center,
             ),
           ),
@@ -124,8 +148,8 @@ class _JoinPageState extends State<JoinPage> {
             controller: _user,
             textCapitalization: TextCapitalization.words,
             maxLength: 20,
-            decoration: const InputDecoration(
-              labelText: 'Your username',
+            decoration: InputDecoration(
+              labelText: tr('Your username', 'Iyong username'),
               prefixIcon: Icon(Icons.person),
               border: OutlineInputBorder(),
             ),
@@ -136,17 +160,25 @@ class _JoinPageState extends State<JoinPage> {
               child: ListTile(
                 leading: const Icon(Icons.bluetooth),
                 title: Text(h.name),
-                subtitle: Text(_busy == h.endpointId ? 'Syncing...' : 'Tap to join'),
+                subtitle: Text(
+                  _busy == h.endpointId
+                      ? tr('Syncing...', 'Nagsi-sync…')
+                      : tr('Tap to join', 'Pindutin para sumali'),
+                ),
                 onTap: _busy != null ? null : () => _join(h),
               ),
             ),
           const SizedBox(height: 16),
-          if (_pairedName != null) OutlinedButton(
-            onPressed: _busy != null ? null : _open,
-            child: Text(_pairedName != null
-                ? 'Open saved data ($_pairedName)'
-                : 'Skip for now (scan only)'),
-          ),
+          if (_pairedName != null)
+            OutlinedButton(
+              onPressed: _busy != null ? null : _open,
+              child: Text(
+                tr(
+                  'Open saved data ($_pairedName)',
+                  'Buksan ang tala ($_pairedName)',
+                ),
+              ),
+            ),
         ],
       ),
     );

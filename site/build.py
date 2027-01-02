@@ -103,7 +103,7 @@ def build():
         result = result.replace('id="packages" hidden', 'id="packages"')
         result = result.replace('class="package-link" hidden', 'class="package-link"')
     (OUT / "index.html").write_text(result, encoding="utf8")
-    for f in ("style.css", "preview.js"):
+    for f in ("style.css", "preview.js", "parking.svg"):
         shutil.copyfile(source / f, OUT / f)
     shutil.copyfile(ROOT / "android/app/src/main/res/mipmap-xxxhdpi/parkit_logo.png",
                     OUT / "parkit.png")

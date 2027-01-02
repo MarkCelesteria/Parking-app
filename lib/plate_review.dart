@@ -9,24 +9,35 @@ Future<String?> reviewPlate(
   String initial,
   List<String> candidates, {
   Set<String> saved = const {},
+  String? previous,
+  Future<Uint8List>? preview,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  builder: (_) =>
-      PlateReview(initial: initial, candidates: candidates, saved: saved),
+  builder: (_) => PlateReview(
+    initial: initial,
+    candidates: candidates,
+    saved: saved,
+    preview: preview,
+    previous: previous,
+  ),
 );
 
 class PlateReview extends StatefulWidget {
   final String initial;
   final List<String> candidates;
   final Set<String> saved;
+  final String? previous;
+  final Future<Uint8List>? preview;
   const PlateReview({
     super.key,
     required this.initial,
     required this.candidates,
     required this.saved,
+    this.previous,
+    this.preview,
   });
   @override
   State<PlateReview> createState() => _PlateReviewState();
@@ -40,6 +51,10 @@ class _PlateReviewState extends State<PlateReview> {
   @override
   void dispose() {
     input.dispose();
+    // A review-only image must not stay in Flutter's shared image cache.
+    widget.preview?.then<void>((bytes) {
+      MemoryImage(bytes).evict();
+    }, onError: (Object _) {});
     super.dispose();
   }
 
@@ -74,6 +89,21 @@ class _PlateReviewState extends State<PlateReview> {
             ),
           ),
           const SizedBox(height: 14),
+          if (widget.preview != null)
+            FutureBuilder<Uint8List>(
+              future: widget.preview,
+              builder: (c, s) => s.hasData
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Image.memory(
+                        s.data!,
+                        height: 108,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
           if (typing)
             TextField(
               controller: input,
@@ -84,7 +114,9 @@ class _PlateReviewState extends State<PlateReview> {
                 LengthLimitingTextInputFormatter(20),
               ],
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'Plate number'),
+              decoration: InputDecoration(
+                labelText: tr('Plate number', 'Numero ng plaka'),
+              ),
             )
           else
             Wrap(
@@ -163,11 +195,13 @@ class _PlateReviewState extends State<PlateReview> {
                   ),
                 ),
                 subtitle: Text(
-                  widget.saved.contains(item)
+                  item == widget.previous
+                      ? tr('Previous correction', 'Dating pagwawasto')
+                      : widget.saved.contains(item)
                       ? tr('Saved vehicle', 'Nakatala na')
                       : item == widget.initial
-                      ? 'Camera reading'
-                      : 'Other reading',
+                      ? tr('Camera reading', 'Basa ng kamera')
+                      : tr('Other reading', 'Ibang basa'),
                 ),
                 onTap: () => change(item),
               ),

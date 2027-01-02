@@ -1,3 +1,5 @@
+import 'settings.dart' show tr;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -86,6 +88,11 @@ Map<String, dynamic> helperOptions(Profile p) => {
     'continuous',
     'voice',
     'autoLight',
+    'connection',
+    'delta',
+    'duplicate',
+    'guidance',
+    'adaptive',
     'grace',
     'cap',
   ])
@@ -98,6 +105,18 @@ class SyncService {
 
   final status = ValueNotifier<String>('');
   final hostOn = ValueNotifier<bool>(false);
+  final connected = ValueNotifier<int>(0);
+  final syncing = ValueNotifier<bool>(false);
+  final _connected = <String>{};
+  void _connection(String id, bool active) {
+    if (active) {
+      _connected.add(id);
+    } else {
+      _connected.remove(id);
+    }
+    connected.value = _connected.length;
+  }
+
   final changes = ValueNotifier<int>(0); // bumps when a peer's data arrived
   final log = ValueNotifier<List<String>>([]);
 
@@ -167,11 +186,18 @@ class SyncService {
       Permission.nearbyWifiDevices,
     ].request();
     if (r[Permission.location] != PermissionStatus.granted) {
-      _log('Allow the Location permission');
+      _log(
+        tr('Allow the Location permission', 'Payagan ang paggamit ng lokasyon'),
+      );
       return false;
     }
     if (!await Permission.location.serviceStatus.isEnabled) {
-      _log('Turn on Location (GPS) and try again');
+      _log(
+        tr(
+          'Turn on Location (GPS) and try again',
+          'Buksan ang Lokasyon (GPS) at subukan muli',
+        ),
+      );
       return false;
     }
     return true;
@@ -214,20 +240,27 @@ class SyncService {
         _strategy,
         onConnectionInitiated: _hostInitiated,
         onConnectionResult: (id, st) {
+          _connection(id, st == Status.CONNECTED);
           if (st != Status.CONNECTED) _sessions.remove(id);
         },
-        onDisconnected: (id) => _sessions.remove(id),
+        onDisconnected: (id) {
+          _sessions.remove(id);
+          _connection(id, false);
+        },
         serviceId: _serviceId,
       );
       hostOn.value = ok;
       _log(
         ok
-            ? 'Syncing: visible to nearby Join devices'
-            : 'Could not start syncing',
+            ? tr(
+                'Syncing: visible to nearby Join devices',
+                'Nakikita ng mga teleponong malapit',
+              )
+            : tr('Could not start syncing', 'Hindi masimulan ang sync'),
       );
       return ok;
     } catch (e) {
-      _log('Sync error: $e');
+      _log(tr('Sync error: $e', 'Nagkaproblema sa sync · $e'));
       return false;
     }
   }
@@ -237,11 +270,13 @@ class SyncService {
     if (!hostOn.value) return;
     hostOn.value = false;
     _sessions.clear();
+    _connected.clear();
+    connected.value = 0;
     try {
       await Nearby().stopAdvertising();
       await Nearby().stopAllEndpoints();
     } catch (_) {}
-    _log('Syncing stopped');
+    _log(tr('Syncing stopped', 'Itinigil ang sync'));
   }
 
   Future<void> _hostInitiated(String id, ConnectionInfo info) async {
@@ -298,7 +333,13 @@ class SyncService {
     try {
       final db = AppDb.instance;
       final now = DateTime.now().millisecondsSinceEpoch; // before exporting
-      final recs = await db.syncExport(forJoin: true, since: since, all: full);
+      // If the Host clock has moved backwards, reconcile before saving a
+      // fresh checkpoint. A normal exchange only sends changed records.
+      final recs = await db.syncExport(
+        forJoin: true,
+        since: since,
+        all: full || since > now,
+      );
       final cfg = db.profile.toJson();
       final profile = db.profile;
       cfg['options'] = helperOptions(profile);
@@ -336,7 +377,7 @@ class SyncService {
       }
       await _send(id, {'t': 'hostdone', 'n': ch.length, 'now': now});
     } catch (e) {
-      _log('Sync error: $e');
+      _log(tr('Sync error: $e', 'Nagkaproblema sa sync · $e'));
     }
   }
 
@@ -356,9 +397,9 @@ class SyncService {
       await _trackJoin(s);
       await _send(id, {'t': 'ack'});
       changes.value++;
-      _log('Synced with ${s.peerName}');
+      _log(tr('Synced with ${s.peerName}', 'Nai-sync sa ${s.peerName}'));
     } catch (e) {
-      _log('Sync error: $e');
+      _log(tr('Sync error: $e', 'Nagkaproblema sa sync · $e'));
     }
   }
 
@@ -395,7 +436,7 @@ class SyncService {
         'exit': s.exit,
       });
     } catch (e) {
-      _log('Sync error: $e');
+      _log(tr('Sync error: $e', 'Nagkaproblema sa sync · $e'));
       if (s.done?.isCompleted == false) s.done!.complete(false);
     }
   }
@@ -412,7 +453,7 @@ class SyncService {
       changes.value++;
       if (s.done?.isCompleted == false) s.done!.complete(true);
     } catch (e) {
-      _log('Sync error: $e');
+      _log(tr('Sync error: $e', 'Nagkaproblema sa sync · $e'));
       if (s.done?.isCompleted == false) s.done!.complete(false);
     }
   }
@@ -477,11 +518,13 @@ class SyncService {
     await AppDb.instance.use(await ProfileStore.load(0) ?? Profile.join());
     final since = paired == h.key ? (sp.getInt('since_${h.key}') ?? 0) : 0;
     final lastDay = sp.getString('last_day_${h.key}');
+    final delta = AppDb.instance.profile.on('delta') && since > 0;
     final s = _Session(false)
       ..hostKey = h.key
       ..peerName = h.name
       ..exit = exit
       ..full =
+          !delta &&
           paired == h.key &&
           lastDay != null &&
           lastDay != AppDb.instance.today()
@@ -501,6 +544,7 @@ class SyncService {
           );
         },
         onConnectionResult: (eid, st) {
+          _connection(eid, st == Status.CONNECTED);
           if (st == Status.CONNECTED) {
             _send(eid, {'t': 'hello', 'since': since, 'full': s.full});
           } else if (s.done?.isCompleted == false) {
@@ -508,11 +552,12 @@ class SyncService {
           }
         },
         onDisconnected: (eid) {
+          _connection(eid, false);
           if (s.done?.isCompleted == false) s.done!.complete(false);
         },
       );
     } catch (e) {
-      _log('Could not connect: $e');
+      _log(tr('Could not connect: $e', 'Hindi makakonekta · $e'));
       return false;
     }
     final ok = await s.done!.future.timeout(
@@ -520,15 +565,21 @@ class SyncService {
       onTimeout: () => false,
     );
     _sessions.remove(h.endpointId);
+    _connection(h.endpointId, false);
     try {
       await Nearby().disconnectFromEndpoint(h.endpointId);
     } catch (_) {}
     if (ok) {
       await sp.setString('paired_host', h.key);
       await sp.setString('paired_name', h.name);
-      _log('Synced with ${h.name}');
+      _log(tr('Synced with ${h.name}', 'Nai-sync sa ${h.name}'));
     } else {
-      _log('Sync failed, try again');
+      _log(
+        tr(
+          'Sync failed, try again',
+          'Hindi nagtagumpay ang sync. Subukan muli.',
+        ),
+      );
     }
     return ok;
   }
@@ -557,7 +608,7 @@ class SyncService {
         serviceId: _serviceId,
       );
     } catch (e) {
-      _log('Search error: $e');
+      _log(tr('Search error: $e', 'Hindi makapaghanap · $e'));
     }
   }
 
@@ -626,6 +677,7 @@ class SyncService {
     final key = sp.getString('paired_host');
     if (key == null || _busy) return false;
     _busy = true;
+    syncing.value = true;
     try {
       if (!await _perms()) return false;
       final found = Completer<HostInfo?>();
@@ -650,15 +702,16 @@ class SyncService {
       );
       await Nearby().stopDiscovery();
       if (h == null) {
-        _log('Host not nearby');
+        _log(tr('Host not nearby', 'Wala sa malapit ang Host'));
         return false;
       }
       return await joinSync(h, exit: exit);
     } catch (e) {
-      _log('Sync error: $e');
+      _log(tr('Sync error: $e', 'Nagkaproblema sa sync · $e'));
       return false;
     } finally {
       _busy = false;
+      syncing.value = false;
     }
   }
 }
@@ -685,7 +738,7 @@ class _HostSyncPageState extends State<HostSyncPage> {
   Widget build(BuildContext context) {
     final s = SyncService.instance;
     return Scaffold(
-      appBar: AppBar(title: const Text('Sync')),
+      appBar: AppBar(title: Text(tr('Sync', 'I-sync'))),
       body: ValueListenableBuilder<bool>(
         valueListenable: s.hostOn,
         builder: (_, on, __) => ListView(
@@ -698,26 +751,38 @@ class _HostSyncPageState extends State<HostSyncPage> {
             const SizedBox(height: 12),
             Center(
               child: Text(
-                on ? 'Visible as "${widget.profile.name}"' : 'Not syncing',
+                on
+                    ? tr(
+                        'Visible as "${widget.profile.name}"',
+                        'Nakikita bilang "${widget.profile.name}"',
+                      )
+                    : tr('Not syncing', 'Nakahinto ang sync'),
                 style: const TextStyle(fontSize: 18),
               ),
             ),
             const SizedBox(height: 4),
-            const Center(
+            Center(
               child: Text(
-                'On the other phone: Join, then tap this profile.',
+                tr(
+                  'On the other phone: Join, then tap this profile.',
+                  'Sa kabilang telepono, piliin ang Sumali at pindutin ang profile na ito.',
+                ),
                 textAlign: TextAlign.center,
               ),
             ),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: () => on ? s.stopHost() : s.startHost(widget.profile),
-              child: Text(on ? 'Stop syncing' : 'Start syncing'),
+              child: Text(
+                on
+                    ? tr('Stop syncing', 'Itigil ang sync')
+                    : tr('Start syncing', 'Simulan ang sync'),
+              ),
             ),
             ListTile(
-              title: const Text('Join settings'),
+              title: Text(tr('Join settings', 'Mga setting ng pagsali')),
               subtitle: Text(
-                '${widget.profile.on("scanOnly") || widget.profile.on("noPrices") || widget.profile.simple ? "Scan only" : "Scan and collect"} · ${widget.profile.on("ask") ? "Always ask" : "Remember devices"}\nEdit this profile to change helper controls.',
+                '${widget.profile.on("scanOnly") || widget.profile.on("noPrices") || widget.profile.simple ? tr('Scan only', 'Pag-scan lang') : tr('Scan and collect', 'Mag-scan at maningil')} · ${widget.profile.on("ask") ? tr('Always ask', 'Laging magtanong') : tr('Remember devices', 'Tandaan ang telepono')}\n${tr("Edit this profile to change helper controls.", "Baguhin ang profile para sa mga setting ng kasama.")}',
               ),
             ),
             TextButton(
@@ -727,10 +792,18 @@ class _HostSyncPageState extends State<HostSyncPage> {
                   s._approved,
                 );
                 s._log(
-                  'All approvals cleared. Restart sync to approve devices.',
+                  tr(
+                    'All approvals cleared. Restart sync to approve devices.',
+                    'Binawi lahat ng pahintulot. Simulang muli ang sync para mag-apruba.',
+                  ),
                 );
               },
-              child: const Text('Stop and clear all approvals'),
+              child: Text(
+                tr(
+                  'Stop and clear all approvals',
+                  'Ihinto at bawiin lahat ng pahintulot',
+                ),
+              ),
             ),
             ValueListenableBuilder<List<OpenJoin>>(
               valueListenable: s.openJoins,
@@ -739,15 +812,23 @@ class _HostSyncPageState extends State<HostSyncPage> {
                   for (final j in l)
                     ListTile(
                       leading: const Icon(Icons.warning_amber),
-                      title: Text("${j.name} hasn't exited the sync yet"),
+                      title: Text(
+                        tr(
+                          "${j.name} hasn't exited the sync yet",
+                          "Hindi pa tinatapos ni ${j.name} ang sync",
+                        ),
+                      ),
                       subtitle: Text(
                         j.last > 0
-                            ? 'Last sync ${_when(j.last)} · since ${j.since}'
+                            ? tr(
+                                'Last sync ${_when(j.last)} · since ${j.since}',
+                                'Huling sync ${_when(j.last)} · mula ${j.since}',
+                              )
                             : 'since ${j.since}',
                       ),
                       trailing: IconButton(
                         icon: const Icon(Icons.close),
-                        tooltip: 'Forget',
+                        tooltip: tr('Forget', 'Kalimutan'),
                         onPressed: () => s.forgetOpen(j.id),
                       ),
                     ),

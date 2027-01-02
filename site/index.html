@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f8f9fd">
-<meta name="description" content="Download ParkIT for Android. Log cars and motorcycles offline, correct plate readings and manage parking by profile.">
-<title>ParkIT — Free parking log and plate scanner</title>
+<meta name="description" content="Manage parking on Android. Record vehicles offline, organize spaces, track payments and connect nearby attendants with ParkIT.">
+<title>ParkIT — Free parking management for Android</title>
 <link rel="icon" href="parkit.png">
-<link rel="stylesheet" href="style.css">
-<script defer src="preview.js"></script>
+<link rel="stylesheet" href="style.css?v={{TAG}}">
+<script defer src="preview.js?v={{TAG}}"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -28,9 +28,9 @@
 <main>
   <section class="hero wrap" id="download">
     <div class="lead">
-      <a class="release" href="{{RELEASE}}"><i></i> ParkIT {{TAG}} <span>Release notes ↗</span></a>
-      <h1>Scan a plate.<br><em>Log a visit.</em></h1>
-      <p>Keep track of cars and motorcycles with an Android phone. Read plates, correct a digit and find a visit in your parking log, even offline.</p>
+      <a class="release" href="{{RELEASE}}"><i></i> Free Android app <span>ParkIT {{TAG}} ↗</span></a>
+      <h1>Your daily<br><em>parking log.</em></h1>
+      <p>Keep track of cars and motorcycles, find a free space and record payments from your Android phone. Work offline or connect nearby attendants.</p>
       <div class="buttons">
         <a class="get primary" href="{{ANDROID}}"><svg><use href="#android"/></svg><span>Download for Android<small>APK · {{APK_SIZE}}</small></span><svg><use href="#down"/></svg></a>
         <a class="guide" href="#setup">Installation guide <svg><use href="#arrow"/></svg></a>
@@ -39,49 +39,77 @@
       <a class="verify-link" href="#verify"><svg><use href="#lock"/></svg>Verify your download</a>
       <a class="package-link" hidden href="#packages">Other Android downloads</a>
     </div>
-    <div class="scene">
-      <div class="lot" aria-hidden="true"><div class="lane"></div><b>01</b><b>02</b><b>03</b><b>04</b></div>
-      <div class="phone" aria-label="Interactive example of the ParkIT vehicle log">
-        <div class="status">9:41 <i></i><span>••• ▰</span></div>
-        <div class="top">‹ <strong>North Gate</strong><span>⋮</span></div>
-        <div class="camera">Camera <span></span></div>
-        <div class="finder"><div><span id="plate">MAB 7234</span></div></div>
-        <div class="form"><span>Plate number</span><b>Save</b></div>
-        <div class="view" id="log-view">
-          <div class="result"><strong>MAB7234</strong><div>Recorded · 9:41 AM</div>
+    <div class="scene" role="group" aria-label="Illustrated app preview with sample records">
+      <div class="demo-choices" role="group" aria-label="Select a preview">
+        <button aria-pressed="true" aria-controls="log-view" data-view="log">Log</button>
+        <button aria-pressed="false" aria-controls="spaces-view" data-view="spaces">Spaces</button>
+        <button aria-pressed="false" aria-controls="pay-view" data-view="pay">Payments</button>
+        <button aria-pressed="false" aria-controls="team-view" data-view="team">Team</button>
+      </div>
+      <div class="phone">
+        <div class="status" aria-hidden="true">9:41 <i></i><span>▴▴▴ &nbsp; ▰</span></div>
+        <div id="log-view" class="view">
+          <div class="top">‹ <strong>North Gate</strong><span>⋮</span></div>
+          <div class="camera">Camera <span></span></div>
+          <div class="finder"><div><span>MAB 7234</span></div></div>
+          <div class="form"><span>Plate number</span><b>Save</b></div>
+          <div class="result"><strong>MAB7234</strong><div>✓ Recorded · 9:41 AM</div>
             <div class="types"><b><svg><use href="#car"/></svg>Car</b><span><svg><use href="#motor"/></svg>Motorcycle</span></div>
           </div>
           <div class="counts">Today · 12 &nbsp; Cars · 8 &nbsp; Motorcycles · 4</div>
           <div class="recent"><b>Recent</b><strong>View all data</strong></div>
           <div class="entry"><svg><use href="#car"/></svg>MAB7234 <small>9:41 AM</small></div>
           <div class="entry"><svg><use href="#motor"/></svg>482KPL <small>9:36 AM</small></div>
+          <div class="entry"><svg><use href="#car"/></svg>RJK2036 <small>9:23 AM</small></div>
         </div>
-        <div class="view correct" id="fix-view" hidden>
-          <strong>Check the plate</strong><p>Tap a wrong number to fix it.</p>
-          <div class="chars">M A B <button id="digit" aria-label="Change the fourth character from 1 to 7">1</button> 2 3 4</div>
-          <p id="hint" aria-live="polite">Try changing 1 to 7</p>
-          <button id="fix">Use 7 instead</button>
+        <div id="spaces-view" class="view" hidden>
+          <div class="top">‹ <strong>Parking spaces</strong><span>⋮</span></div>
+          <div class="form"><span>Find plate or space</span></div>
+          <div class="preview-label">North Gate · Section A</div>
+          <div class="grid-bays">
+            <div>A1<b>MAB7234</b></div><div class="free">A2<b>Free</b></div>
+            <div>A3<b>RJK2036</b></div><div>A4<b>DTA6512</b></div>
+            <div class="free">A5<b>Free</b></div><div class="reserved">A6<b>Reserved</b></div>
+            <div>A7<b>JFS2942</b></div><div class="free">A8<b>Free</b></div>
+          </div>
+          <p class="phone-note">Tap an empty space to reserve it.</p>
+        </div>
+        <div id="pay-view" class="view" hidden>
+          <div class="top">‹ <strong>Checkout</strong><span>⋮</span></div>
+          <div class="result"><svg><use href="#car"/></svg><strong>MAB7234</strong>North Gate · Car</div>
+          <div class="preview-label">Parking fee</div>
+          <div class="price">₱50.00</div>
+          <div class="receipt"><span>Paid by</span><strong>Cash</strong></div>
+          <div class="receipt"><span>Received</span><strong>₱100.00</strong></div>
+          <div class="receipt"><span>Change</span><strong>₱50.00</strong></div>
+          <div class="mock-action">Confirm payment</div>
+        </div>
+        <div id="team-view" class="view" hidden>
+          <div class="top">‹ <strong>Sync</strong><span>⋮</span></div>
+          <div class="pair"><svg viewBox="0 0 120 64" aria-hidden="true"><g stroke-width="3"><rect x="12" y="6" width="32" height="52" rx="6"/><rect x="76" y="6" width="32" height="52" rx="6"/><path d="M25 51h6m58 0h6M51 26h18l-5-5M69 38H51l5 5"/></g></svg><strong>North Gate</strong>Visible to nearby phones</div>
+          <div class="preview-label">Join settings</div>
+          <div class="receipt"><span>Helpers</span><strong>Scan only</strong></div>
+          <div class="receipt"><span>Approval</span><strong>Always ask</strong></div>
+          <div class="receipt"><span>Side gate</span><strong>Synced · 9:40</strong></div>
+          <div class="mock-action">Stop syncing</div>
         </div>
         <div class="bar"></div>
       </div>
-      <div class="demo-choices" aria-label="App preview">
-        <button aria-pressed="true" data-view="log">Vehicle log</button>
-        <button aria-pressed="false" data-view="fix">Try a correction</button>
-      </div>
+      <span class="sample">Illustrated preview · Sample data</span>
     </div>
   </section>
 
   <section id="examples" class="wrap block">
     <div class="eyebrow">Inside ParkIT</div>
-    <h2>Start with a simple log.</h2>
-    <p class="subtitle">One profile keeps one parking area's records together. Turn on extra tools only where you need them.</p>
+    <h2>From the first arrival to closing time</h2>
+    <p class="subtitle">Each parking area has a profile with its own settings and records. Keep a simple vehicle log or add tools as your operation grows.</p>
     <div class="examples">
-      <article><span>01 / Daily log</span><h3>Record a vehicle</h3><p>Tap <strong>Host → New profile</strong>, name it and leave <strong>Vehicle log only</strong> on. Open the profile, scan a plate or type it, then choose Car or Motorcycle. A repeat plate counts once per day.</p></article>
-      <article><span>02 / Plate review</span><h3>Catch a mistaken 1 or 7</h3><p>The scanner compares several camera readings and suggests similar saved plates. Tap a character to correct it. Turn on <strong>Check every scan</strong> to review every reading before saving.</p></article>
-      <article><span>03 / Team access</span><h3>Connect another phone</h3><p>Choose <strong>Sync → Start syncing</strong> on the Host. Another Android phone can tap <strong>Join</strong> and choose that profile. Limit helpers, require approval and restrict edits or payments.</p></article>
+      <article><span>01 / Arrivals</span><h3>Record a vehicle</h3><p>Open <strong>Host → New profile</strong> and name your parking area. Open the profile, scan a plate or type it, and check the vehicle type. In vehicle log mode, each plate counts once a day.</p></article>
+      <article><span>02 / During the day</span><h3>Find a visit</h3><p>Check today's car and motorcycle counts at a glance. Open <strong>View all data</strong> to search a plate, choose a date or filter the list by vehicle type.</p></article>
+      <article><span>03 / Working together</span><h3>Share the work</h3><p>Start syncing on the Host. Another attendant can choose <strong>Join</strong> on a nearby Android phone. Decide who can scan, edit records or collect payments.</p></article>
     </div>
     <div class="option">
-      <div><div class="eyebrow">Optional features</div><h2>Running a paid lot?</h2>
+      <div><div class="eyebrow">Optional features</div><h2>Manage spaces and payments</h2>
         <p>Choose the pencil beside a profile. Turn off <strong>Vehicle log only</strong> to set rates. Open <strong>Optional features</strong> and enable the tools you want.</p></div>
       <ul><li><strong>Parking spaces</strong>Assign a bay, reserve a spot or mark an exit on the Host.</li>
       <li><strong>Payments &amp; receipts</strong>Record cash or digital payments, apply discounts and share a PDF. Confirm transfers in your payment app.</li>
@@ -99,7 +127,7 @@
       <li>Confirm <strong>Install</strong> or <strong>Update</strong>. Keep your existing copy installed to preserve records. Allow camera access when you want to scan.</li></ol>
       <a id="install-link" href="{{ANDROID}}"><span>Download APK · {{APK_SIZE}}</span> <svg><use href="#arrow"/></svg></a></article>
       <article><h3><svg><use href="#check"/></svg>Get future updates</h3>
-      <ol><li>Install version 2.1 or later once. Open <strong>Settings → Check for updates</strong> to check GitHub or turn daily checks on or off.</li>
+      <ol><li>Open <strong>Settings → Check for updates</strong> to check GitHub or turn daily checks on or off.</li>
       <li>See what's changed and tap <strong>Download</strong> when ready. ParkIT checks the file before offering installation.</li>
       <li>If Android asks, allow ParkIT to install updates from this source. Return to ParkIT and tap <strong>Install update</strong>, then confirm in Android.</li></ol>
       <a href="{{RELEASE}}">See what's new in {{TAG}} <svg><use href="#arrow"/></svg></a></article>
@@ -109,7 +137,7 @@
     <div><div class="eyebrow">Help</div><h2>Common questions</h2><a href="https://github.com/MarkCelesteria/Parking-app#readme">Read the full guide ↗</a></div>
     <div>
       <details><summary>Is ParkIT free? Does it need internet?</summary><p>There is no fee or activation code. You can log vehicles and read plates offline. Checking for or downloading updates needs internet access.</p></details>
-      <details><summary>How do I get the next version?</summary><p>Starting with 2.1, ParkIT checks GitHub when opened, up to once a day. Open <strong>Settings → Check for updates</strong> to check manually or change this setting. Older copies need a manual download first.</p></details>
+      <details><summary>How do I get the next version?</summary><p>ParkIT checks GitHub when opened, up to once a day. Open <strong>Settings → Check for updates</strong> to check manually or change this setting. Older copies need a manual download first.</p></details>
       <details><summary>Why is there an Android warning?</summary><p>This APK is distributed directly through GitHub, outside Google Play. Android may ask about the source or offer to scan the file. The APK is signed, but that does not mean Google has reviewed it. If your device flags a harmful app, stop and investigate. <a href="https://support.google.com/googleplay/answer/2812853">About Play Protect ↗</a></p></details>
       <details><summary>Where do vehicle records go?</summary><p>Parking records stay on the device unless you share them through sync, exports or backups. Approved helper phones receive a copy. A hidden list can still be stored on a helper. Update checks contact GitHub without sending your plates or profiles.</p></details>
       <details id="packages" hidden><summary>Which Android download should I choose?</summary>

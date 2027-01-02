@@ -387,6 +387,15 @@ class AppDb {
       version: 15,
       onOpen: (db) async {
         await db.execute(
+          'CREATE TABLE IF NOT EXISTS reading_hints (raw TEXT PRIMARY KEY, corrected TEXT NOT NULL, at INTEGER NOT NULL)',
+        );
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_visit_changes ON visits(updated_at)',
+        );
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_extra_visit ON extra_sales(plate, day)',
+        );
+        await db.execute(
           "CREATE TABLE IF NOT EXISTS spaces (space TEXT PRIMARY KEY, plate TEXT UNIQUE NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL)",
         );
         await db.execute(
@@ -1255,6 +1264,87 @@ class AppDb {
     });
   }
 
+  // Undo is limited to an original, unchanged local visit. Never undo
+  // payments, amounts, a space assignment or another vehicle's data.
+  Future<bool> undoScan(ScanOutcome out, int slot) async {
+    final v = out.visit;
+    if (_profile.slot != slot ||
+        _profile.isJoin ||
+        !_profile.on('quickUndo') ||
+        !out.isNew ||
+        !v.own ||
+        v.amount != 0 ||
+        v.paidAt != null ||
+        _profile.on('parking') ||
+        _now() - v.scanAt > 30000)
+      return false;
+    final d = await _database;
+    if (_profile.slot != slot) return false;
+    final undone = await d.transaction((t) async {
+      final rows = await t.rawQuery(
+        '''SELECT v.vehicle_id FROM visits v JOIN vehicles ve ON ve.id=v.vehicle_id
+        WHERE v.id=? AND v.scan_at=? AND v.updated_at=v.scan_at AND v.own=1 AND v.synced=0
+        AND v.id=(SELECT MAX(id) FROM visits) AND ve.plate=? AND v.day=?
+        AND v.paid_at IS NULL AND v.amount=0 AND v.paid_until=? AND ve.last_scan=v.scan_at
+        AND NOT EXISTS (SELECT 1 FROM ledger WHERE visit=v.id)
+        AND NOT EXISTS (SELECT 1 FROM extra_sales WHERE plate=ve.plate AND day=v.day)
+        AND NOT EXISTS (SELECT 1 FROM spaces WHERE plate=ve.plate)''',
+        [v.id, v.scanAt, v.plate, v.day, v.paidUntil],
+      );
+      if (rows.isEmpty) return false;
+      final vid = rows.first['vehicle_id'] as int;
+      if (v.paidUntil == 0) await _owe(t, vid, -1, -v.due);
+      await t.delete('photos', where: 'visit=?', whereArgs: [v.id]);
+      await t.delete('visits', where: 'id=?', whereArgs: [v.id]);
+      if (out.newVehicle)
+        await t.delete(
+          'vehicles',
+          where: '''id=? AND advance=0 AND owed_n=0
+        AND NOT EXISTS (SELECT 1 FROM visits WHERE vehicle_id=?)
+        AND NOT EXISTS (SELECT 1 FROM subs WHERE plate=?)''',
+          whereArgs: [vid, vid, v.plate],
+        );
+      await t.rawUpdate(
+        'UPDATE vehicles SET last_scan=COALESCE((SELECT MAX(scan_at) FROM visits WHERE vehicle_id=?),0) WHERE id=?',
+        [vid, vid],
+      );
+      return true;
+    });
+    if (undone && _profile.slot == slot) await audit('Undo · ${v.plate}');
+    return undone;
+  }
+
+  Future<void> rememberCorrection(String raw, String chosen, int slot) async {
+    if (_profile.slot != slot ||
+        _profile.isJoin ||
+        !_profile.on('learn') ||
+        raw == chosen ||
+        !closeReading(raw, chosen))
+      return;
+    final d = await _database;
+    if (_profile.slot != slot) return;
+    await d.transaction((t) async {
+      await t.insert('reading_hints', {
+        'raw': raw,
+        'corrected': chosen,
+        'at': _now(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await t.execute(
+        'DELETE FROM reading_hints WHERE raw IN (SELECT raw FROM reading_hints ORDER BY at DESC LIMIT -1 OFFSET 200)',
+      );
+    });
+  }
+
+  Future<String?> correctionFor(String raw) async {
+    if (_profile.isJoin || !_profile.on('learn')) return null;
+    final d = await _database;
+    final r = await d.rawQuery(
+      'SELECT corrected FROM reading_hints JOIN vehicles ON plate=corrected WHERE raw=?',
+      [raw],
+    );
+    return r.isEmpty ? null : r.first['corrected'] as String;
+  }
+
   Future<bool> deleteVisit(int id) async {
     if (!_profile.canRemove) return false;
     final d = await _database;
@@ -1357,6 +1447,92 @@ class AppDb {
     return rows.map(Visit.fromMap).toList();
   }
 
+  /// Keep filtering and counting in SQLite. A day/id cursor lets a new
+  /// arrival at the top of the list leave subsequent pages in order.
+  Future<({List<Visit> rows, int? total})> visitPage({
+    required String day,
+    String q = '',
+    bool unpaid = false,
+    String? type,
+    String? color,
+    int? from,
+    int? to,
+    Visit? before,
+    int limit = 75,
+  }) async {
+    final d = await _database;
+    final now = _now();
+    final terms = <String>[];
+    final args = <Object?>[];
+    if (unpaid && !_profile.isJoin) {
+      terms.add('(v.paid_until=0 OR (v.day=? AND v.paid_until<=?))');
+      args.addAll([today(), now]);
+    } else {
+      terms.add('v.day=?');
+      args.add(day);
+      if (unpaid) {
+        terms.add('v.paid_until<=?');
+        args.add(now);
+      }
+    }
+    if (q.isNotEmpty) {
+      terms.add('ve.plate LIKE ?');
+      args.add('%$q%');
+    }
+    if (type != null) {
+      terms.add("COALESCE(ve.vtype,'car')=?");
+      args.add(type);
+    }
+    if (color != null) {
+      terms.add("COALESCE(ve.color,'')=?");
+      args.add(color);
+    }
+    if (from != null && to != null) {
+      const m =
+          "(CAST(strftime('%H',v.scan_at/1000,'unixepoch','localtime') AS INTEGER)*60+CAST(strftime('%M',v.scan_at/1000,'unixepoch','localtime') AS INTEGER))";
+      terms.add(from <= to ? '$m BETWEEN ? AND ?' : '($m>=? OR $m<=?)');
+      args.addAll([from, to]);
+    }
+    final b = d.batch();
+    if (before == null) {
+      b.rawQuery(
+        "SELECT COUNT(*) FROM visits v JOIN vehicles ve ON ve.id=v.vehicle_id WHERE ${terms.join(" AND ")}",
+        List.of(args),
+      );
+    } else {
+      terms.add('(v.day<? OR (v.day=? AND v.id<?))');
+      args.addAll([before.day, before.day, before.id]);
+    }
+    b.rawQuery(
+      "$_sel WHERE ${terms.join(" AND ")} ORDER BY v.day DESC,v.id DESC LIMIT ?",
+      [...args, limit],
+    );
+    final results = await b.commit();
+    final rows = (results.last as List)
+        .cast<Map<String, Object?>>()
+        .map(Visit.fromMap)
+        .toList();
+    return (
+      rows: rows,
+      total: before == null
+          ? ((results.first as List).single as Map).values.first as int
+          : null,
+    );
+  }
+
+  Future<int> pendingCount() async {
+    if (!_profile.isJoin) return 0;
+    final d = await _database;
+    final rows = await d.rawQuery(
+      'SELECT (SELECT COUNT(*) FROM visits WHERE synced=0)+(SELECT COUNT(*) FROM subs WHERE synced=0)',
+    );
+    return (Sqflite.firstIntValue(rows) ?? 0) +
+        ((await SharedPreferences.getInstance())
+                .getStringList('pending_del')
+                ?.length ??
+            0);
+  }
+
   // ---------------- sync (see sync.dart) ----------------
 
   Set<int> _deletable = {};
@@ -1447,9 +1623,14 @@ class AppDb {
       'FROM visits v JOIN vehicles ve ON ve.id = v.vehicle_id WHERE $where',
       args,
     );
-    final xr = await d.rawQuery(
-      'SELECT plate, day, vtype, name, amount FROM extra_sales',
-    );
+    final xr = rows.isEmpty
+        ? const <Map<String, Object?>>[]
+        : await d.rawQuery(
+            '''SELECT x.plate, x.day, x.vtype, x.name, x.amount FROM extra_sales x
+      JOIN (SELECT DISTINCT ve.plate,v.day FROM visits v JOIN vehicles ve ON ve.id=v.vehicle_id WHERE $where) changed
+      ON x.plate=changed.plate AND x.day=changed.day''',
+            args,
+          );
     final xs = <String, List<Map<String, Object?>>>{};
     for (final x in xr) {
       (xs['${x['plate']}|${x['day']}'] ??= []).add({

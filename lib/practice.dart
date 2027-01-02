@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,8 +9,10 @@ import 'ocr.dart';
 import 'profile.dart';
 import 'plate.dart';
 import 'plate_review.dart';
+import 'scan_view.dart';
+import 'settings.dart';
 
-/// Desktop practice never writes to the active database.
+/// Practice never writes to the active database.
 class PracticePage extends StatefulWidget {
   final Profile profile;
   const PracticePage({super.key, required this.profile});
@@ -24,6 +27,30 @@ class _PracticeState extends State<PracticePage> {
   final records = <String, String>{};
   String? image, message;
   bool busy = false;
+  bool camera = false;
+  Future<String?> _sample(
+    String plate,
+    List<String> alts,
+    Future<Uint8List> Function()? photo,
+    bool review,
+  ) async {
+    if (!mounted || widget.profile.slot != AppDb.instance.profile.slot)
+      return null;
+    final pick = await reviewPlate(context, plate, [
+      plate,
+      ...alts,
+    ], preview: widget.profile.on('compare') ? photo?.call() : null);
+    if (mounted && pick != null)
+      setState(() {
+        records[pick] = vehicleTypeOf(pick);
+        message = tr(
+          'Practice only · $pick · No visit saved',
+          'Pagsasanay lang · $pick · Walang naitalang pagbisita',
+        );
+      });
+    return pick;
+  }
+
   @override
   void dispose() {
     input.dispose();
@@ -68,7 +95,10 @@ class _PracticeState extends State<PracticePage> {
       input.text = reads.isEmpty ? lines.join(', ') : reads.join(', ');
       if (reads.isEmpty) {
         setState(
-          () => message = 'No clear plate found. Try a closer, brighter photo or type the plate.',
+          () => message = tr(
+            'No clear plate found. Try a closer, brighter photo or type the plate.',
+            'Walang mabasang plaka. Gumamit ng mas malinaw na larawan o i-type ang plaka.',
+          ),
         );
       } else {
         await review();
@@ -76,7 +106,10 @@ class _PracticeState extends State<PracticePage> {
     } catch (_) {
       if (mounted)
         setState(
-          () => message = 'Windows could not read this photo. Check the installed OCR language or type a sample.',
+          () => message = tr(
+            'Windows could not read this photo. Check the installed OCR language or type a sample.',
+            'Hindi mabasa ng Windows ang larawan. Tingnan ang wika ng OCR o mag-type ng halimbawa.',
+          ),
         );
     } finally {
       if (mounted) setState(() => busy = false);
@@ -91,9 +124,17 @@ class _PracticeState extends State<PracticePage> {
         .whereType<String>()
         .toList();
     if (frames.isEmpty) {
-      setState(() => message = 'Enter a plate such as MAB 7234.');
+      setState(
+        () => message = tr(
+          'Enter a plate such as MAB 7234.',
+          'Maglagay ng plaka gaya ng MAB 7234.',
+        ),
+      );
       return;
     }
+    if (widget.profile.slot != AppDb.instance.profile.slot ||
+        widget.profile.isJoin)
+      return;
     final known = {...await AppDb.instance.knownPlates(), ...records.keys};
     final votes = PlateVotes();
     String? winner;
@@ -112,14 +153,18 @@ class _PracticeState extends State<PracticePage> {
     if (pick != null && mounted)
       setState(() {
         records[pick] = vehicleTypeOf(pick);
-        message =
-            'Practice only · $pick recorded here. Your profile is unchanged.';
+        message = tr(
+          'Practice only · $pick recorded here. Your profile is unchanged.',
+          'Pagsasanay lang · $pick. Walang pagbabago sa iyong profile.',
+        );
       });
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Practice · ${widget.profile.name}')),
+    appBar: AppBar(
+      title: Text('${tr("Practice", "Pagsasanay")} · ${widget.profile.name}'),
+    ),
     body: Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -128,19 +173,39 @@ class _PracticeState extends State<PracticePage> {
           padding: const EdgeInsets.all(20),
           children: [
             Text(
-              'Try a plate',
+              tr('Try a plate', 'Subukan ang plaka'),
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             const SizedBox(height: 10),
-            const Text(
-              'Practice records disappear when you leave. Use the normal plate field in your profile to save real visits.',
+            Text(
+              tr(
+                'Practice records disappear when you leave. Use the normal plate field in your profile to save real visits.',
+                'Mawawala ang mga tala sa pagsasanay paglabas. Gamitin ang karaniwang talaan sa profile para sa totoong pagbisita.',
+              ),
             ),
             const SizedBox(height: 16),
+            if (Platform.isAndroid) ...[
+              SwitchListTile(
+                title: Text(tr('Practice camera', 'Kamera sa pagsasanay')),
+                value: camera,
+                onChanged: (v) => setState(() => camera = v),
+              ),
+              if (camera)
+                ScanView(
+                  onPlate: _sample,
+                  isPaused: () => ModalRoute.of(context)?.isCurrent != true,
+                ),
+            ],
             if (Platform.isWindows)
               OutlinedButton.icon(
                 onPressed: busy ? null : photo,
                 icon: const Icon(Icons.photo_outlined),
-                label: const Text('Read a photo on this laptop'),
+                label: Text(
+                  tr(
+                    'Read a photo on this laptop',
+                    'Basahin ang larawan sa laptop',
+                  ),
+                ),
               ),
             if (busy) const LinearProgressIndicator(),
             if (image != null)
@@ -148,17 +213,20 @@ class _PracticeState extends State<PracticePage> {
                 File(image!),
                 height: 180,
                 cacheWidth: 840,
-                errorBuilder: (_, __, ___) =>
-                    const Text('Unable to display image'),
+                errorBuilder: (_, __, ___) => Text(
+                  tr('Unable to display image', 'Hindi maipakita ang larawan'),
+                ),
               ),
             const SizedBox(height: 18),
             TextField(
               controller: input,
               maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Camera readings',
-                helperText:
-                    'Type one plate or separate repeated readings with commas.',
+              decoration: InputDecoration(
+                labelText: tr('Camera readings', 'Mga basa ng kamera'),
+                helperText: tr(
+                  'Type one plate or separate repeated readings with commas.',
+                  'Maglagay ng plaka o paghiwalayin ang mga basa gamit ang kuwit.',
+                ),
               ),
             ),
             Wrap(
@@ -183,7 +251,7 @@ class _PracticeState extends State<PracticePage> {
             const SizedBox(height: 12),
             FilledButton(
               onPressed: busy ? null : review,
-              child: const Text('Check reading'),
+              child: Text(tr('Check reading', 'Suriin ang basa')),
             ),
             if (message != null)
               Padding(padding: const EdgeInsets.all(12), child: Text(message!)),

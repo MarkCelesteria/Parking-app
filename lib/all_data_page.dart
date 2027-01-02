@@ -1,3 +1,7 @@
+import 'settings.dart' show tr;
+
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart' show PdfColor, PdfPageFormat;
 import 'package:pdf/widgets.dart' as pw;
@@ -172,6 +176,19 @@ class AllDataPage extends StatefulWidget {
 
 class _AllDataPageState extends State<AllDataPage> {
   List<Visit> _rows = [];
+  int _total = 0, _generation = 0;
+  bool _fetching = false;
+  Timer? _debounce;
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _generation++;
+    _debounce?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
   Set<String> _days = {};
   late String _day = AppDb.instance.today();
   String _q = '';
@@ -191,6 +208,7 @@ class _AllDataPageState extends State<AllDataPage> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_next);
     _load();
     if (widget.resetOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -203,36 +221,59 @@ class _AllDataPageState extends State<AllDataPage> {
   void _toast(String m) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
-  bool _match(Visit v) {
-    if (_type != null && v.vtype != _type) return false;
-    if (_p.isJoin && _unpaid && v.paid) return false;
-    if (_color != null && (v.color ?? '') != _color) return false;
-    if (_from != null && _to != null) {
-      final t = DateTime.fromMillisecondsSinceEpoch(v.scanAt);
-      final m = t.hour * 60 + t.minute;
-      final a = _from!.hour * 60 + _from!.minute;
-      final b = _to!.hour * 60 + _to!.minute;
-      if (a <= b ? (m < a || m > b) : (m < a && m > b)) return false;
+  Future<({List<Visit> rows, int? total})> _page([Visit? before]) =>
+      AppDb.instance.visitPage(
+        day: _day,
+        q: _q,
+        unpaid: _unpaid,
+        type: _type,
+        color: _color,
+        from: _from == null ? null : _from!.hour * 60 + _from!.minute,
+        to: _to == null ? null : _to!.hour * 60 + _to!.minute,
+        before: before,
+      );
+
+  Future<void> _next() async {
+    if (!mounted ||
+        _fetching ||
+        _rows.isEmpty ||
+        _rows.length >= _total ||
+        !_scroll.hasClients ||
+        _scroll.position.extentAfter > 600)
+      return;
+    final gen = _generation;
+    _fetching = true;
+    try {
+      final page = await _page(_rows.last);
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        if (page.rows.isEmpty) _total = _rows.length;
+        _rows.addAll(page.rows);
+      });
+    } finally {
+      if (gen == _generation) _fetching = false;
     }
-    return true;
   }
 
   Future<void> _load() async {
+    _debounce?.cancel();
+    final gen = ++_generation;
+    _fetching = true;
+    final page = await _page();
+    if (!mounted || gen != _generation) return;
     final days = await AppDb.instance.daysWithData();
-    final all = (_unpaid && !_p.isJoin)
-        ? await AppDb.instance.allUnpaid(q: _q)
-        : await AppDb.instance.visitsOn(_day, q: _q);
-    final r = all.where(_match).toList();
     final notes = await AppDb.instance.notesOn(_noteDay);
     final exps = await AppDb.instance.dayExpensesOn(_noteDay);
-    if (mounted) {
-      setState(() {
-        _days = days.toSet();
-        _rows = r;
-        _notes = notes;
-        _exp = exps;
-      });
-    }
+    if (!mounted || gen != _generation) return;
+    setState(() {
+      _fetching = false;
+      _days = days.toSet();
+      _rows = page.rows;
+      _total = page.total!;
+      _notes = notes;
+      _exp = exps;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _next());
   }
 
   // ------------------------------------------------------------ PDF export
@@ -284,28 +325,32 @@ class _AllDataPageState extends State<AllDataPage> {
   /// Asks: whole month, one day or a date range. Returns (from, to, label).
   Future<(String, String, String)?> _pickPeriod() async {
     if (_days.isEmpty) {
-      _toast('No records to export');
+      _toast(tr('No records to export', 'Walang talang mailuluwas'));
       return null;
     }
     final list = _days.toList()..sort();
     final first = DateTime.parse(list.first);
     final last = DateTime.parse(list.last);
     final how = await _choose('Export PDF', {
-      'month': const Row(
+      'month': Row(
         children: [
           Icon(Icons.calendar_month),
           SizedBox(width: 12),
-          Text('Whole month'),
+          Text(tr('Whole month', 'Buong buwan')),
         ],
       ),
-      'day': const Row(
-        children: [Icon(Icons.today), SizedBox(width: 12), Text('One day')],
+      'day': Row(
+        children: [
+          Icon(Icons.today),
+          SizedBox(width: 12),
+          Text(tr('One day', 'Isang araw')),
+        ],
       ),
-      'range': const Row(
+      'range': Row(
         children: [
           Icon(Icons.date_range),
           SizedBox(width: 12),
-          Text('Date range'),
+          Text(tr('Date range', 'Saklaw ng petsa')),
         ],
       ),
     });
@@ -317,7 +362,7 @@ class _AllDataPageState extends State<AllDataPage> {
       final ym = await showDialog<String>(
         context: context,
         builder: (c) => SimpleDialog(
-          title: const Text('Choose month'),
+          title: Text(tr('Choose month', 'Pumili ng buwan')),
           children: [
             for (final m in months)
               SimpleDialogOption(
@@ -366,7 +411,12 @@ class _AllDataPageState extends State<AllDataPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Save as PDF and delete all visits?'),
+        title: Text(
+          tr(
+            'Save as PDF and delete all visits?',
+            'I-save bilang PDF at burahin lahat ng pagbisita?',
+          ),
+        ),
         content: const Text(
           'All visits of this profile are saved as a PDF file, then deleted from the app.\n\n'
           'A PDF cannot be imported back. After this, the deleted visits can NEVER be recovered digitally from the app, so keep the PDF safe.\n\n'
@@ -375,11 +425,11 @@ class _AllDataPageState extends State<AllDataPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('Save PDF and delete'),
+            child: Text(tr('Save PDF and delete', 'I-save ang PDF at burahin')),
           ),
         ],
       ),
@@ -388,7 +438,7 @@ class _AllDataPageState extends State<AllDataPage> {
 
     final visits = await AppDb.instance.allVisits();
     if (visits.isEmpty) {
-      _toast('No visits to delete');
+      _toast(tr('No visits to delete', 'Walang pagbisitang buburahin'));
       return;
     }
     visits.sort((a, b) {
@@ -401,7 +451,7 @@ class _AllDataPageState extends State<AllDataPage> {
       subs.addAll(await AppDb.instance.subSalesInMonth(ym));
       adv.addAll(await AppDb.instance.advInMonth(ym));
     }
-    _toast('Creating PDF...');
+    _toast(tr('Creating PDF...', 'Ginagawa ang PDF…'));
     final doc = await _buildPdf(
       '${_nice(from)} to ${_nice(to)}',
       visits,
@@ -416,11 +466,21 @@ class _AllDataPageState extends State<AllDataPage> {
       type: FileType.any,
     );
     if (path == null) {
-      _toast('PDF not saved. Visits were not deleted.');
+      _toast(
+        tr(
+          'PDF not saved. Visits were not deleted.',
+          'Hindi na-save ang PDF. Nananatili ang mga pagbisita.',
+        ),
+      );
       return;
     }
     await AppDb.instance.resetVisits(AppDb.instance.profile.slot);
-    _toast('PDF saved. Visits deleted.');
+    _toast(
+      tr(
+        'PDF saved. Visits deleted.',
+        'Na-save ang PDF at nabura ang mga pagbisita.',
+      ),
+    );
   }
 
   Future<void> _exportPdf() async {
@@ -440,7 +500,8 @@ class _AllDataPageState extends State<AllDataPage> {
     subs.removeWhere((k, _) => !inRange(k));
     adv.removeWhere((k, _) => !inRange(k));
     if (visits.isEmpty) {
-      if (mounted) _toast('No records in this period');
+      if (mounted)
+        _toast(tr('No records in this period', 'Walang tala sa panahong ito'));
       return;
     }
     visits.sort((a, b) {
@@ -823,14 +884,17 @@ class _AllDataPageState extends State<AllDataPage> {
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              labelText: 'Custom amount ₱ (0 = free)',
+              labelText: tr(
+                'Custom amount ₱ (0 = free)',
+                'Halaga ₱ (0 kung libre)',
+              ),
               hintText: 'Empty = ₱${dueNow(_p, v).toStringAsFixed(0)}',
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(d),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel', 'Kanselahin')),
             ),
             FilledButton(
               onPressed: () {
@@ -839,7 +903,7 @@ class _AllDataPageState extends State<AllDataPage> {
                   Navigator.pop(d, s);
                 }
               },
-              child: const Text('Mark paid'),
+              child: Text(tr('Mark paid', 'Markahang bayad')),
             ),
           ],
         ),
@@ -866,19 +930,21 @@ class _AllDataPageState extends State<AllDataPage> {
           controller: c,
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Amount paid ₱'),
+          decoration: InputDecoration(
+            labelText: tr('Amount paid ₱', 'Ibinayad ₱'),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () {
               final n = double.tryParse(c.text.trim());
               if (n != null && n >= 0) Navigator.pop(d, n);
             },
-            child: const Text('Save'),
+            child: Text(tr('Save', 'I-save')),
           ),
         ],
       ),
@@ -917,19 +983,19 @@ class _AllDataPageState extends State<AllDataPage> {
             controller: c,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Amount ₱'),
+            decoration: InputDecoration(labelText: tr('Amount ₱', 'Halaga ₱')),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(d),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel', 'Kanselahin')),
             ),
             FilledButton(
               onPressed: () {
                 final n = double.tryParse(c.text.trim());
                 if (n != null && n > 0) Navigator.pop(d, n);
               },
-              child: const Text('Add'),
+              child: Text(tr('Add', 'Idagdag')),
             ),
           ],
         ),
@@ -1013,7 +1079,7 @@ class _AllDataPageState extends State<AllDataPage> {
         children: [
           colorDot(null),
           const SizedBox(width: 12),
-          const Text('No color'),
+          Text(tr('No color', 'Walang kulay')),
         ],
       ),
       for (final k in kVehicleColors.keys)
@@ -1039,16 +1105,18 @@ class _AllDataPageState extends State<AllDataPage> {
           maxLines: 5,
           maxLength: 500,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: 'Kept for 1 month'),
+          decoration: InputDecoration(
+            hintText: tr('Kept for 1 month', 'Itinatago nang 1 buwan'),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(d, c.text.trim()),
-            child: const Text('Save'),
+            child: Text(tr('Save', 'I-save')),
           ),
         ],
       ),
@@ -1080,34 +1148,43 @@ class _AllDataPageState extends State<AllDataPage> {
               autofocus: true,
               maxLength: 40,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Name'),
+              decoration: InputDecoration(labelText: tr('Name', 'Pangalan')),
             ),
             TextField(
               controller: a,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(labelText: 'Amount ₱'),
+              decoration: InputDecoration(
+                labelText: tr('Amount ₱', 'Halaga ₱'),
+              ),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () {
               final v = double.tryParse(a.text.trim());
               if (n.text.trim().isEmpty || v == null || v <= 0) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Enter a name and an amount')),
+                  SnackBar(
+                    content: Text(
+                      tr(
+                        'Enter a name and an amount',
+                        'Maglagay ng pangalan at halaga',
+                      ),
+                    ),
+                  ),
                 );
                 return;
               }
               Navigator.pop(d, true);
             },
-            child: const Text('Save'),
+            child: Text(tr('Save', 'I-save')),
           ),
         ],
       ),
@@ -1139,17 +1216,19 @@ class _AllDataPageState extends State<AllDataPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                'Expenses · ₱${total.toStringAsFixed(0)}',
+                '${tr("Expenses", "Gastos")} · ₱${total.toStringAsFixed(0)}',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               TextButton.icon(
                 onPressed: _addExpense,
                 icon: const Icon(Icons.add),
-                label: const Text('Add expense'),
+                label: Text(tr('Add expense', 'Magdagdag ng gastos')),
               ),
             ],
           ),
@@ -1188,17 +1267,19 @@ class _AllDataPageState extends State<AllDataPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              'Notes (${_notes.length})',
+              '${tr("Notes", "Mga tala")} (${_notes.length})',
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             TextButton.icon(
               onPressed: _addNote,
               icon: const Icon(Icons.add),
-              label: const Text('Add note'),
+              label: Text(tr('Add note', 'Magdagdag ng tala')),
             ),
           ],
         ),
@@ -1242,13 +1323,13 @@ class _AllDataPageState extends State<AllDataPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('All data (${_rows.length})'),
+        title: Text(tr('All data ($_total)', 'Lahat ng tala ($_total)')),
         actions: _p.isJoin || _p.simple
             ? []
             : [
                 IconButton(
                   icon: const Icon(Icons.bar_chart),
-                  tooltip: 'Statistics',
+                  tooltip: tr('Statistics', 'Estadistika'),
                   onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -1261,7 +1342,7 @@ class _AllDataPageState extends State<AllDataPage> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.directions_car),
-                  tooltip: 'Vehicles',
+                  tooltip: tr('Vehicles', 'Mga sasakyan'),
                   onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => const VehiclesPage()),
@@ -1269,141 +1350,172 @@ class _AllDataPageState extends State<AllDataPage> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.picture_as_pdf),
-                  tooltip: 'Export PDF',
+                  tooltip: tr('Export PDF', 'I-export ang PDF'),
                   onPressed: _exportPdf,
                 ),
               ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-            child: TextField(
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(
-                labelText: 'Search plate',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
-              ),
-              onChanged: (s) {
-                _q = normalizePlate(s);
-                _load();
-              },
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                _chip(
-                  (_unpaid && !_p.isJoin)
-                      ? 'All days'
-                      : _day == AppDb.instance.today()
-                      ? 'Today'
-                      : _day,
-                  true,
-                  _pickDay,
-                ),
-                _chip(
-                  _type == null ? 'Type' : (kVehicleTypes[_type] ?? _type!),
-                  _type != null,
-                  _pickType,
-                  onClear: () {
-                    _type = null;
-                    _load();
-                  },
-                ),
-                if (!_p.simple)
-                  _chip('Unpaid', _unpaid, () {
-                    _unpaid = !_unpaid;
-                    _load();
-                  }),
-                if (_p.scanTime)
-                  _chip(
-                    _from == null
-                        ? 'Time'
-                        : '${_from!.format(context)} - ${_to!.format(context)}',
-                    _from != null,
-                    _pickTime,
-                    onClear: () {
-                      _from = null;
-                      _to = null;
-                      _load();
-                    },
-                  ),
-                if (_p.color)
-                  _chip(
-                    _color == null
-                        ? 'Color'
-                        : (_color!.isEmpty ? 'No color' : _color!),
-                    _color != null,
-                    _pickColor,
-                    onClear: () {
-                      _color = null;
-                      _load();
-                    },
-                  ),
-              ],
-            ),
-          ),
-          if (_p.notesOn && !_p.isJoin) _notesBox(),
-          _expBox(),
-          Expanded(
-            child: _rows.isEmpty
-                ? const Center(child: Text('No records'))
-                : ListView.builder(
-                    itemCount: _rows.length,
-                    itemBuilder: (_, i) {
-                      final v = _rows[i];
-                      return ListTile(
-                        title: Text(v.plate),
-                        onTap:
-                            (!_p.simple &&
-                                !_p.usesCheckout &&
-                                !_p.isJoin &&
-                                _p.hasPrice &&
-                                (v.paid ||
-                                    (v.day != AppDb.instance.today() &&
-                                        v.paidUntil > 0)))
-                            ? () => _editAmount(v)
-                            : null,
-                        subtitle: Text(
-                          _unpaid
-                              ? '${v.day}  ${visitInfo(v, _p)}'
-                              : visitInfo(v, _p),
+      body: LayoutBuilder(
+        builder: (context, bounds) => Column(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: bounds.maxHeight * .68),
+              child: SingleChildScrollView(
+                primary: false,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                      child: TextField(
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: InputDecoration(
+                          labelText: tr('Search plate', 'Hanapin ang plaka'),
+                          prefixIcon: Icon(Icons.search),
+                          border: OutlineInputBorder(),
                         ),
-                        trailing: !_p.canPay
-                            ? null
-                            : (v.paid ||
-                                  (v.day != AppDb.instance.today() &&
-                                      v.paidUntil > 0))
-                            ? Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (_p.extraPay && _p.hasPrice)
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.local_offer_outlined,
-                                        size: 18,
-                                        color: Colors.black45,
+                        onChanged: (s) {
+                          _q = normalizePlate(s);
+                          _generation++;
+                          _fetching = true;
+                          _debounce?.cancel();
+                          _debounce = Timer(
+                            const Duration(milliseconds: 160),
+                            () {
+                              if (_scroll.hasClients) _scroll.jumpTo(0);
+                              _load();
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          _chip(
+                            (_unpaid && !_p.isJoin)
+                                ? tr('All days', 'Lahat ng araw')
+                                : _day == AppDb.instance.today()
+                                ? tr('Today', 'Ngayon')
+                                : _day,
+                            true,
+                            _pickDay,
+                          ),
+                          _chip(
+                            _type == null
+                                ? tr('Type', 'Uri')
+                                : (kVehicleTypes[_type] ?? _type!),
+                            _type != null,
+                            _pickType,
+                            onClear: () {
+                              _type = null;
+                              _load();
+                            },
+                          ),
+                          if (!_p.simple)
+                            _chip(tr('Unpaid', 'Hindi bayad'), _unpaid, () {
+                              _unpaid = !_unpaid;
+                              _load();
+                            }),
+                          if (_p.scanTime)
+                            _chip(
+                              _from == null
+                                  ? tr('Time', 'Oras')
+                                  : '${_from!.format(context)} - ${_to!.format(context)}',
+                              _from != null,
+                              _pickTime,
+                              onClear: () {
+                                _from = null;
+                                _to = null;
+                                _load();
+                              },
+                            ),
+                          if (_p.color)
+                            _chip(
+                              _color == null
+                                  ? tr('Color', 'Kulay')
+                                  : (_color!.isEmpty
+                                        ? tr('No color', 'Walang kulay')
+                                        : _color!),
+                              _color != null,
+                              _pickColor,
+                              onClear: () {
+                                _color = null;
+                                _load();
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (_p.notesOn && !_p.isJoin) _notesBox(),
+                    _expBox(),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: _rows.isEmpty
+                  ? Center(child: Text(tr('No records', 'Walang tala')))
+                  : ListView.builder(
+                      controller: _scroll,
+                      itemCount: _rows.length,
+                      itemBuilder: (_, i) {
+                        final v = _rows[i];
+                        return ListTile(
+                          title: Text(v.plate),
+                          onTap:
+                              (!_p.simple &&
+                                  !_p.usesCheckout &&
+                                  !_p.isJoin &&
+                                  _p.hasPrice &&
+                                  (v.paid ||
+                                      (v.day != AppDb.instance.today() &&
+                                          v.paidUntil > 0)))
+                              ? () => _editAmount(v)
+                              : null,
+                          subtitle: Text(
+                            _unpaid
+                                ? '${v.day}  ${visitInfo(v, _p)}'
+                                : visitInfo(v, _p),
+                          ),
+                          trailing: !_p.canPay
+                              ? null
+                              : (v.paid ||
+                                    (v.day != AppDb.instance.today() &&
+                                        v.paidUntil > 0))
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (_p.extraPay && _p.hasPrice)
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.local_offer_outlined,
+                                          size: 18,
+                                          color: Colors.black45,
+                                        ),
+                                        tooltip: tr(
+                                          'Extra payment',
+                                          'Dagdag na bayad',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => _extra(v),
                                       ),
-                                      tooltip: 'Extra payment',
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () => _extra(v),
-                                    ),
-                                  const Chip(label: Text('PAID')),
-                                ],
-                              )
-                            : TextButton(
-                                onPressed: () => _pay(v),
-                                child: const Text('Mark paid'),
-                              ),
-                      );
-                    },
-                  ),
-          ),
-        ],
+                                    Chip(label: Text(tr('PAID', 'BAYAD'))),
+                                  ],
+                                )
+                              : TextButton(
+                                  onPressed: () => _pay(v),
+                                  child: Text(
+                                    tr('Mark paid', 'Markahang bayad'),
+                                  ),
+                                ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1467,7 +1579,7 @@ class _NoteTileState extends State<NoteTile> {
               if (!done)
                 IconButton(
                   icon: const Icon(Icons.check_circle_outline),
-                  tooltip: 'Resolve',
+                  tooltip: tr('Resolve', 'Lutasin'),
                   visualDensity: VisualDensity.compact,
                   onPressed: widget.onResolve,
                 ),

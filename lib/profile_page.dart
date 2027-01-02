@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'backup.dart';
 import 'db.dart';
 import 'mode.dart';
+import 'setup.dart';
 import 'expense.dart';
 import 'expenses_page.dart';
 import 'profile.dart';
@@ -68,10 +69,15 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _edit(int slot, Profile? cur) async {
     if (!await DevicePrefs.authorize() || !mounted) return;
+    final preset = cur == null && DevicePrefs.guided
+        ? await chooseSetup(context)
+        : Setup.custom;
+    if (preset == null || !mounted) return;
     final p = await Navigator.push<Profile>(
       context,
       MaterialPageRoute(
-        builder: (_) => ProfileFormPage(slot: slot, initial: cur),
+        builder: (_) =>
+            ProfileFormPage(slot: slot, initial: cur, preset: preset),
       ),
     );
     if (p == null) return;
@@ -111,18 +117,32 @@ class _ProfilePageState extends State<ProfilePage> {
       child: ListTile(
         leading: const Icon(Icons.backup_outlined),
         title: Text(
-          days == null ? 'No backup yet' : 'Last backup: $days days ago',
+          days == null
+              ? tr('No backup yet', 'Wala pang backup')
+              : tr(
+                  'Last backup: $days days ago',
+                  'Huling backup noong $days araw ang nakaraan',
+                ),
         ),
-        subtitle: const Text(
-          'Save a backup so records survive a lost or reset phone.',
+        subtitle: Text(
+          tr(
+            'Save a backup so records survive a lost or reset phone.',
+            'Mag-backup para may kopya kung mawala o ma-reset ang telepono.',
+          ),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            FilledButton(onPressed: _backup, child: const Text('Back up')),
+            FilledButton(
+              onPressed: _backup,
+              child: Text(tr('Back up', 'Mag-backup')),
+            ),
             IconButton(
               icon: const Icon(Icons.close),
-              tooltip: 'Remind me in 7 days',
+              tooltip: tr(
+                'Remind me in 7 days',
+                'Paalalahanan ako sa loob ng 7 araw',
+              ),
               onPressed: _snoozeBackup,
             ),
           ],
@@ -143,18 +163,21 @@ class _ProfilePageState extends State<ProfilePage> {
       final go = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('No current backup'),
-          content: const Text(
-            'This phone has no saved backup of its current data. Restoring replaces it for good.\n\nCancel and use Backup first if you want to keep it.',
+          title: Text(tr('No current backup', 'Walang kasalukuyang backup')),
+          content: Text(
+            tr(
+              'This phone has no saved backup of its current data. Restoring replaces it for good.\n\nCancel and use Backup first if you want to keep it.',
+              'Walang backup ng kasalukuyang datos. Permanenteng papalitan ito sa pag-restore. Kanselahin at mag-backup muna kung nais itong itago.',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel', 'Kanselahin')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('Restore anyway'),
+              child: Text(tr('Restore anyway', 'Ituloy ang pag-restore')),
             ),
           ],
         ),
@@ -165,18 +188,18 @@ class _ProfilePageState extends State<ProfilePage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Restore backup?'),
+        title: Text(tr('Restore backup?', 'Ibalik ang backup?')),
         content: Text(
           'Backup of ${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} with: ${f.names.join(', ')}.\n\nThis replaces the current profiles and data in those slots.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('Restore'),
+            child: Text(tr('Restore', 'Ibalik')),
           ),
         ],
       ),
@@ -192,12 +215,17 @@ class _ProfilePageState extends State<ProfilePage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('Delete "${p.name}"?'),
-        content: const Text('This also erases all of its data.'),
+        title: Text(tr('Delete "${p.name}"?', 'Burahin ang "${p.name}"?')),
+        content: Text(
+          tr(
+            'This also erases all of its data.',
+            'Mabubura rin lahat ng datos nito.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           _CountdownDelete(onPressed: () => Navigator.pop(c, true)),
         ],
@@ -206,6 +234,8 @@ class _ProfilePageState extends State<ProfilePage> {
     if (ok != true) return;
     await AppDb.instance.wipe(p.slot);
     await ProfileStore.delete(p.slot);
+    if (DevicePrefs.favorite == p.slot)
+      await DevicePrefs.update('favoriteSlot', '0');
     await _load();
   }
 
@@ -264,7 +294,7 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           IconButton(
             icon: const Icon(Icons.restore),
-            tooltip: 'Restore',
+            tooltip: tr('Restore', 'Ibalik'),
             onPressed: _restore,
           ),
         ],
@@ -292,7 +322,13 @@ class _ProfilePageState extends State<ProfilePage> {
 class ProfileFormPage extends StatefulWidget {
   final int slot;
   final Profile? initial;
-  const ProfileFormPage({super.key, required this.slot, this.initial});
+  final Setup preset;
+  const ProfileFormPage({
+    super.key,
+    required this.slot,
+    this.initial,
+    this.preset = Setup.custom,
+  });
 
   @override
   State<ProfileFormPage> createState() => _ProfileFormPageState();
@@ -303,14 +339,17 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Delete all visits?'),
-        content: const Text(
-          'The visits are saved as a PDF first, then deleted from the app.',
+        title: Text(tr('Delete all visits?', 'Burahin lahat ng pagbisita?')),
+        content: Text(
+          tr(
+            'The visits are saved as a PDF first, then deleted from the app.',
+            'Ise-save muna bilang PDF ang mga pagbisita bago burahin sa app.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel', 'Kanselahin')),
           ),
           _CountdownDelete(onPressed: () => Navigator.pop(c, true)),
         ],
@@ -353,7 +392,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   late final Map<String, String> _tn = {...?widget.initial?.typeNames};
 
   late final Map<String, dynamic> _options = widget.initial == null
-      ? {'simple': true, 'noDelete': true, 'scanOnly': true, 'noHistory': true}
+      ? starterOptions(widget.preset)
       : {...widget.initial!.options};
   bool get _simple => _options['simple'] == true;
   late PayMode _mode = widget.initial?.mode ?? PayMode.day;
@@ -521,7 +560,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ),
             ActionChip(
               label: const Icon(Icons.add, size: 18),
-              tooltip: 'Add section',
+              tooltip: tr('Add section', 'Magdagdag ng seksiyon'),
               onPressed: _addSec,
             ),
           ],
@@ -532,11 +571,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
         controller: _sName,
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
-          labelText: 'Section name',
+          labelText: tr('Section name', 'Pangalan ng seksiyon'),
           border: const OutlineInputBorder(),
           suffixIcon: IconButton(
             icon: const Icon(Icons.delete_outline),
-            tooltip: 'Delete section',
+            tooltip: tr('Delete section', 'Burahin ang seksiyon'),
             onPressed: _secs.length > 1 ? _deleteSec : null,
           ),
         ),
@@ -547,7 +586,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           spacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Text('Charge per'),
+            Text(tr('Charge per', 'Singil bawat')),
             SizedBox(
               width: 64,
               child: TextField(
@@ -558,17 +597,20 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             ),
             SegmentedButton<String>(
               showSelectedIcon: false,
-              segments: const [
+              segments: [
                 ButtonSegment(value: 'min', label: Text('Min')),
-                ButtonSegment(value: 'hour', label: Text('Hours')),
+                ButtonSegment(value: 'hour', label: Text(tr('Hours', 'Oras'))),
               ],
               selected: {_sUnit},
               onSelectionChanged: (s) => setState(() => _sUnit = s.first),
             ),
           ],
         ),
-        const Text(
-          'Every started block is charged',
+        Text(
+          tr(
+            'Every started block is charged',
+            'Sinisingil ang bawat nasimulang yugto',
+          ),
           style: TextStyle(fontSize: 12),
         ),
       ],
@@ -597,10 +639,18 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ),
             ),
           ),
-      const Text('Empty = same as Car.', style: TextStyle(fontSize: 12)),
+      Text(
+        tr('Empty = same as Car.', 'Kapag blangko, tulad sa kotse.'),
+        style: TextStyle(fontSize: 12),
+      ),
       if (hourly && _night) ...[
         const SizedBox(height: 12),
-        const Text('Overnight ₱ per hour (empty = no overnight rate)'),
+        Text(
+          tr(
+            'Overnight ₱ per hour (empty = no overnight rate)',
+            'Singil bawat oras sa gabi (blangko kung wala)',
+          ),
+        ),
         const SizedBox(height: 8),
         for (final e in kVehicleTypes.entries)
           Padding(
@@ -764,7 +814,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
       context: context,
       builder: (d) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: Text(cur == null ? 'Add rate' : 'Edit rate'),
+          title: Text(
+            cur == null
+                ? tr('Add rate', 'Magdagdag ng singil')
+                : tr('Edit rate', 'Baguhin ang singil'),
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -774,15 +828,23 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: InputDecoration(
-                    labelText: _multi ? 'Up to (length)' : 'Per (length)',
+                    labelText: _multi
+                        ? tr('Up to (length)', 'Hanggang (tagal)')
+                        : tr('Per (length)', 'Bawat (tagal)'),
                   ),
                 ),
                 const SizedBox(height: 8),
                 SegmentedButton<String>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'min', label: Text('Minutes')),
-                    ButtonSegment(value: 'hour', label: Text('Hours')),
+                  segments: [
+                    ButtonSegment(
+                      value: 'min',
+                      label: Text(tr('Minutes', 'Minuto')),
+                    ),
+                    ButtonSegment(
+                      value: 'hour',
+                      label: Text(tr('Hours', 'Oras')),
+                    ),
                   ],
                   selected: {unit},
                   onSelectionChanged: (s) => setD(() => unit = s.first),
@@ -792,7 +854,9 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(labelText: 'Price ₱'),
+                  decoration: InputDecoration(
+                    labelText: tr('Price ₱', 'Presyo ₱'),
+                  ),
                 ),
               ],
             ),
@@ -800,7 +864,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(d),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel', 'Kanselahin')),
             ),
             FilledButton(
               onPressed: () {
@@ -810,15 +874,20 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 final p = double.tryParse(price.text.trim()) ?? 0;
                 if (m < 1 || m > 7 * 24 * 60 || p <= 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Enter the length and a price'),
+                    SnackBar(
+                      content: Text(
+                        tr(
+                          'Enter the length and a price',
+                          'Ilagay ang tagal at presyo',
+                        ),
+                      ),
                     ),
                   );
                   return;
                 }
                 Navigator.pop(d, RateTier(m, p));
               },
-              child: const Text('Save'),
+              child: Text(tr('Save', 'I-save')),
             ),
           ],
         ),
@@ -897,20 +966,25 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     final r = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Save changes?'),
-        content: const Text('You have unsaved changes in this profile.'),
+        title: Text(tr('Save changes?', 'I-save ang mga pagbabago?')),
+        content: Text(
+          tr(
+            'You have unsaved changes in this profile.',
+            'May mga pagbabago sa profile na hindi pa nai-save.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, 'stay'),
-            child: const Text('Keep editing'),
+            child: Text(tr('Keep editing', 'Ipagpatuloy')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(c, 'discard'),
-            child: const Text("Don't save"),
+            child: Text(tr("Don't save", 'Huwag i-save')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, 'save'),
-            child: const Text('Save'),
+            child: Text(tr('Save', 'I-save')),
           ),
         ],
       ),
@@ -925,7 +999,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
     if (_name.text.trim().isEmpty ||
         (_mode != PayMode.day && _mode != PayMode.hours && n < 1)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a name and a valid number')),
+        SnackBar(
+          content: Text(
+            tr(
+              'Enter a name and a valid number',
+              'Maglagay ng pangalan at tamang bilang',
+            ),
+          ),
+        ),
       );
       return;
     }
@@ -1014,15 +1095,22 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
   );
 
   Widget _form(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    // Leave room to edit the field on very short landscape windows.
+    final room =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.paddingOf(context).top -
+        keyboard;
     return Scaffold(
       appBar: AppBar(title: Text('Profile ${widget.slot}')),
       body: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(16),
         children: [
           TextField(
             controller: _name,
-            decoration: const InputDecoration(
-              labelText: 'Name',
+            decoration: InputDecoration(
+              labelText: tr('Name', 'Pangalan'),
               border: OutlineInputBorder(),
             ),
           ),
@@ -1043,19 +1131,30 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           ExpansionTile(
             leading: const Icon(Icons.tune),
             title: Text(tr('Optional features', 'Iba pang opsyon')),
-            subtitle: const Text('Scanner, Join settings, spaces and reports'),
+            subtitle: Text(
+              tr(
+                'Scanner, Join settings, spaces and reports',
+                'Scanner, pagsali, mga puwesto at ulat',
+              ),
+            ),
             children: [OptionsEditor(options: _options, simple: _simple)],
           ),
           const SizedBox(height: 12),
           if (!_simple) ...[
-            const Text('Payment mode'),
+            Text(tr('Payment mode', 'Paraan ng singil')),
             const SizedBox(height: 8),
             if (widget.initial == null || widget.initial!.simple)
               SegmentedButton<PayMode>(
                 showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: PayMode.day, label: Text('Per day')),
-                  ButtonSegment(value: PayMode.hours, label: Text('Hourly')),
+                segments: [
+                  ButtonSegment(
+                    value: PayMode.day,
+                    label: Text(tr('Per day', 'Bawat araw')),
+                  ),
+                  ButtonSegment(
+                    value: PayMode.hours,
+                    label: Text(tr('Hourly', 'Bawat oras')),
+                  ),
                 ],
                 selected: {_mode},
                 onSelectionChanged: widget.initial != null
@@ -1067,14 +1166,20 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.lock_outline),
                 title: Text(_mode == PayMode.hours ? 'Hourly' : 'Per day'),
-                subtitle: const Text(
-                  "Can't be changed after the profile is created. Create a new profile to use another mode.",
+                subtitle: Text(
+                  tr(
+                    "Can't be changed after the profile is created. Create a new profile to use another mode.",
+                    'Hindi na ito mababago matapos gawin ang profile. Gumawa ng bagong profile para sa ibang paraan ng singil.',
+                  ),
                 ),
               ),
             if (_mode == PayMode.hours) ...[
               const SizedBox(height: 8),
-              const Text(
-                'First scan = IN. Scan again to take OUT and get the price.',
+              Text(
+                tr(
+                  'First scan = IN. Scan again to take OUT and get the price.',
+                  'Unang scan para sa pasok. I-scan muli para sa labas at singil.',
+                ),
               ),
               if (_secDay)
                 ..._sectionEditor()
@@ -1093,8 +1198,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     ],
                   ),
                   if (_rt != 'car')
-                    const Text(
-                      'Empty = uses the Car rates',
+                    Text(
+                      tr(
+                        'Empty = uses the Car rates',
+                        'Kapag blangko, singil sa kotse ang gagamitin',
+                      ),
                       style: TextStyle(fontSize: 12),
                     ),
                 ] else ...[
@@ -1102,7 +1210,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     spacing: 12,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Text('Charge per'),
+                      Text(tr('Charge per', 'Singil bawat')),
                       SizedBox(
                         width: 64,
                         child: TextField(
@@ -1115,9 +1223,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                       ),
                       SegmentedButton<String>(
                         showSelectedIcon: false,
-                        segments: const [
+                        segments: [
                           ButtonSegment(value: 'min', label: Text('Min')),
-                          ButtonSegment(value: 'hour', label: Text('Hours')),
+                          ButtonSegment(
+                            value: 'hour',
+                            label: Text(tr('Hours', 'Oras')),
+                          ),
                         ],
                         selected: {_hUnit},
                         onSelectionChanged: (s) =>
@@ -1125,8 +1236,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                       ),
                     ],
                   ),
-                  const Text(
-                    'Every started block is charged',
+                  Text(
+                    tr(
+                      'Every started block is charged',
+                      'Sinisingil ang bawat nasimulang yugto',
+                    ),
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 12),
@@ -1135,13 +1249,18 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'Car ₱ per block',
+                    decoration: InputDecoration(
+                      labelText: tr('Car ₱ per block', 'Kotse ₱ bawat yugto'),
                       border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Text('Price per vehicle type (empty = same as Car)'),
+                  Text(
+                    tr(
+                      'Price per vehicle type (empty = same as Car)',
+                      'Singil ayon sa sasakyan (blangko kung gaya ng kotse)',
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   for (final e in kVehicleTypes.entries)
                     if (e.key != 'car')
@@ -1161,9 +1280,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 ],
                 SlimSwitchTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Multiple rates'),
-                  subtitle: const Text(
-                    'e.g. ₱10 up to 30 min, ₱15 up to 1 hour...',
+                  title: Text(tr('Multiple rates', 'Iba’t ibang singil')),
+                  subtitle: Text(
+                    tr(
+                      'e.g. ₱10 up to 30 min, ₱15 up to 1 hour...',
+                      'Hal. ₱10 hanggang 30 minuto, ₱15 hanggang 1 oras…',
+                    ),
                   ),
                   value: _multi,
                   onChanged: (v) => setState(() {
@@ -1196,7 +1318,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
                       icon: const Icon(Icons.add),
-                      label: const Text('Add rate'),
+                      label: Text(tr('Add rate', 'Magdagdag ng singil')),
                       onPressed: () => _editRate(null),
                     ),
                   ),
@@ -1209,9 +1331,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ], // end of !_secOn
               SlimSwitchTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Overnight rate'),
-                subtitle: const Text(
-                  'A different ₱ per hour during night hours',
+                title: Text(tr('Overnight rate', 'Singil sa gabi')),
+                subtitle: Text(
+                  tr(
+                    'A different ₱ per hour during night hours',
+                    'Ibang halaga bawat oras sa gabi',
+                  ),
                 ),
                 value: _night,
                 onChanged: (v) => setState(() => _night = v),
@@ -1256,7 +1381,10 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     ),
                 Text(
                   _secOn
-                      ? 'Overnight rates are set in each section.'
+                      ? tr(
+                          'Overnight rates are set in each section.',
+                          'Nakatakda sa bawat seksiyon ang singil sa gabi.',
+                        )
                       : 'Empty = no overnight rate for that vehicle.',
                   style: const TextStyle(fontSize: 12),
                 ),
@@ -1268,8 +1396,11 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                   controller: _n,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'Days per subscription',
+                  decoration: InputDecoration(
+                    labelText: tr(
+                      'Days per subscription',
+                      'Araw bawat suskripsiyon',
+                    ),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -1281,8 +1412,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Car ₱',
+                  decoration: InputDecoration(
+                    labelText: tr('Car ₱', 'Kotse ₱'),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -1302,8 +1433,8 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                         ),
                       ),
                     ),
-                const Text(
-                  'Empty = same as Car.',
+                Text(
+                  tr('Empty = same as Car.', 'Kapag blangko, tulad sa kotse.'),
                   style: TextStyle(fontSize: 12),
                 ),
               ] else if (_secs.isNotEmpty) ...[
@@ -1313,9 +1444,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
             const SizedBox(height: 8),
             if (_mode == PayMode.day || _mode == PayMode.hours)
               SlimSwitchTile(
-                title: const Text('Multiple section pricing'),
-                subtitle: const Text(
-                  'Each section has its own prices, chosen on the scan screen. Section 1 is your original price.',
+                title: Text(
+                  tr('Multiple section pricing', 'Presyo bawat seksiyon'),
+                ),
+                subtitle: Text(
+                  tr(
+                    'Each section has its own prices, chosen on the scan screen. Section 1 is your original price.',
+                    'May sariling presyo bawat seksiyon. Piliin sa pag-scan. Ang unang seksiyon ang dating presyo.',
+                  ),
                 ),
                 value: _secOn,
                 onChanged: (v) => setState(() {
@@ -1331,9 +1467,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ),
           ],
           SlimSwitchTile(
-            title: const Text('Record scan time'),
+            title: Text(tr('Record scan time', 'Itala ang oras ng scan')),
             subtitle: _mode == PayMode.hours
-                ? const Text('Always on in hourly mode')
+                ? Text(
+                    tr(
+                      'Always on in hourly mode',
+                      'Laging bukas sa orasang singil',
+                    ),
+                  )
                 : null,
             value: _mode == PayMode.hours || _scanTime,
             onChanged: _mode == PayMode.hours
@@ -1351,47 +1492,64 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               onChanged: (v) => setState(() => _paidTime = v),
             ),
           SlimSwitchTile(
-            title: const Text('Vehicle color'),
+            title: Text(tr('Vehicle color', 'Kulay ng sasakyan')),
             value: _color,
             onChanged: (v) => setState(() => _color = v),
           ),
           const SizedBox(height: 16),
           ExpansionTile(
-            title: const Text('Advanced'),
+            title: Text(tr('Advanced', 'Mas maraming opsyon')),
             children: [
               if (!_simple)
                 ExpansionTile(
                   leading: const Icon(Icons.payments_outlined),
-                  title: const Text('Payments'),
+                  title: Text(tr('Payments', 'Mga bayad')),
                   children: [
                     ListTile(
                       title: Text('Subscriptions (${_plans.length})'),
-                      subtitle: const Text(
-                        "Vehicles with a subscription don't pay",
+                      subtitle: Text(
+                        tr(
+                          "Vehicles with a subscription don't pay",
+                          'Walang singil ang may suskripsiyon',
+                        ),
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: _openPlans,
                     ),
                     SlimSwitchTile(
-                      title: const Text('Advance payment'),
-                      subtitle: const Text(
-                        "Scans use a vehicle's prepaid balance",
+                      title: Text(tr('Advance payment', 'Paunang bayad')),
+                      subtitle: Text(
+                        tr(
+                          "Scans use a vehicle's prepaid balance",
+                          'Gamitin ang paunang bayad sa pag-scan',
+                        ),
                       ),
                       value: _adv,
                       onChanged: (v) => setState(() => _adv = v),
                     ),
                     SlimSwitchTile(
-                      title: const Text('Custom price on payment'),
-                      subtitle: const Text(
-                        'Shows a "Custom ₱" button to set the amount',
+                      title: Text(
+                        tr(
+                          'Custom price on payment',
+                          'Sariling presyo sa bayaran',
+                        ),
+                      ),
+                      subtitle: Text(
+                        tr(
+                          'Shows a "Custom ₱" button to set the amount',
+                          'Ipakita ang pindutan para sa sariling halaga',
+                        ),
                       ),
                       value: _cp,
                       onChanged: (v) => setState(() => _cp = v),
                     ),
                     SlimSwitchTile(
-                      title: const Text('Extra payment'),
-                      subtitle: const Text(
-                        'Shows an "Extra ₱" button with your own extra payments',
+                      title: Text(tr('Extra payment', 'Dagdag na bayad')),
+                      subtitle: Text(
+                        tr(
+                          'Shows an "Extra ₱" button with your own extra payments',
+                          'Ipakita ang pindutan para sa dagdag na bayad',
+                        ),
                       ),
                       value: _xp,
                       onChanged: (v) {
@@ -1411,17 +1569,24 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                 ),
               ExpansionTile(
                 leading: const Icon(Icons.verified_user_outlined),
-                title: const Text('Plate lists'),
+                title: Text(tr('Plate lists', 'Mga listahan ng plaka')),
                 children: [
                   ListTile(
                     title: Text('Exempt plates (${_ex.length})'),
-                    subtitle: const Text('Never charged'),
+                    subtitle: Text(
+                      tr('Never charged', 'Walang singil kailanman'),
+                    ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _openExempt,
                   ),
                   ListTile(
                     title: Text('Watch plates (${_wt.length})'),
-                    subtitle: const Text('Red warning when scanned'),
+                    subtitle: Text(
+                      tr(
+                        'Red warning when scanned',
+                        'Pulang babala kapag na-scan',
+                      ),
+                    ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _openWatch,
                   ),
@@ -1429,30 +1594,46 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ),
               ExpansionTile(
                 leading: const Icon(Icons.qr_code_scanner),
-                title: const Text('Scanning'),
+                title: Text(tr('Scanning', 'Pag-scan')),
                 children: [
                   SlimSwitchTile(
-                    title: const Text('Vibrate on scan'),
-                    subtitle: const Text(
-                      '1 buzz paid · 2 unpaid · 3 watch plate',
+                    title: Text(
+                      tr('Vibrate on scan', 'Mag-vibrate sa pag-scan'),
+                    ),
+                    subtitle: Text(
+                      tr(
+                        '1 buzz paid · 2 unpaid · 3 watch plate',
+                        '1 kung bayad · 2 kung hindi · 3 kung binabantayan',
+                      ),
                     ),
                     value: _hap,
                     onChanged: (v) => setState(() => _hap = v),
                   ),
                   ListTile(
-                    title: const Text('Camera resolution'),
-                    subtitle: const Text(
-                      'Lower is faster, higher reads small text better',
+                    title: Text(
+                      tr('Camera resolution', 'Resolusyon ng kamera'),
+                    ),
+                    subtitle: Text(
+                      tr(
+                        'Lower is faster, higher reads small text better',
+                        'Mas mabilis ang mababa. Mas malinaw ang maliliit na letra sa mataas.',
+                      ),
                     ),
                     trailing: DropdownButton<String>(
                       value: _camRes,
-                      items: const [
-                        DropdownMenuItem(value: 'low', child: Text('Low')),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'low',
+                          child: Text(tr('Low', 'Mababa')),
+                        ),
                         DropdownMenuItem(
                           value: 'medium',
-                          child: Text('Medium'),
+                          child: Text(tr('Medium', 'Katamtaman')),
                         ),
-                        DropdownMenuItem(value: 'high', child: Text('High')),
+                        DropdownMenuItem(
+                          value: 'high',
+                          child: Text(tr('High', 'Mataas')),
+                        ),
                       ],
                       onChanged: (v) => setState(() => _camRes = v ?? 'medium'),
                     ),
@@ -1461,11 +1642,16 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
               ),
               ExpansionTile(
                 leading: const Icon(Icons.bar_chart),
-                title: const Text('Data & revenue'),
+                title: Text(tr('Data & revenue', 'Datos at kita')),
                 children: [
                   ListTile(
-                    title: const Text('Keep data for'),
-                    subtitle: const Text('Older data is deleted once a month'),
+                    title: Text(tr('Keep data for', 'Itago ang datos nang')),
+                    subtitle: Text(
+                      tr(
+                        'Older data is deleted once a month',
+                        'Buwanang binubura ang mas lumang datos',
+                      ),
+                    ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1482,14 +1668,14 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                         const SizedBox(width: 8),
                         DropdownButton<String>(
                           value: _keepUnit,
-                          items: const [
+                          items: [
                             DropdownMenuItem(
                               value: 'months',
-                              child: Text('months'),
+                              child: Text(tr('months', 'buwan')),
                             ),
                             DropdownMenuItem(
                               value: 'years',
-                              child: Text('years'),
+                              child: Text(tr('years', 'taon')),
                             ),
                           ],
                           onChanged: (v) =>
@@ -1499,39 +1685,57 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                     ),
                   ),
                   SlimSwitchTile(
-                    title: const Text('Logo on PDF export'),
-                    subtitle: const Text(
-                      'Off = report without the ParkIT logo',
+                    title: Text(tr('Logo on PDF export', 'Logo sa PDF')),
+                    subtitle: Text(
+                      tr(
+                        'Off = report without the ParkIT logo',
+                        'Patayin para walang logo ng ParkIT sa ulat',
+                      ),
                     ),
                     value: _pdfLogo,
                     onChanged: (v) => setState(() => _pdfLogo = v),
                   ),
                   SlimSwitchTile(
-                    title: const Text('Enable total revenue'),
-                    subtitle: const Text('Track expenses like rent'),
+                    title: Text(
+                      tr('Enable total revenue', 'Ipakita ang kabuuang kita'),
+                    ),
+                    subtitle: Text(
+                      tr(
+                        'Track expenses like rent',
+                        'Itala ang mga gastos gaya ng upa',
+                      ),
+                    ),
                     value: _rev,
                     onChanged: (v) => setState(() => _rev = v),
                   ),
                   SlimSwitchTile(
-                    title: const Text('Notes'),
-                    subtitle: const Text(
-                      'Add notes per day in All data (kept 1 month)',
+                    title: Text(tr('Notes', 'Mga tala')),
+                    subtitle: Text(
+                      tr(
+                        'Add notes per day in All data (kept 1 month)',
+                        'Magdagdag ng tala araw-araw. Itatago nang isang buwan.',
+                      ),
                     ),
                     value: _notesOn,
                     onChanged: (v) => setState(() => _notesOn = v),
                   ),
                   if (_rev)
                     SlimSwitchTile(
-                      title: const Text('Custom daily expenses'),
-                      subtitle: const Text(
-                        'Add one-off expenses per day in All data',
+                      title: Text(
+                        tr('Custom daily expenses', 'Iba pang arawang gastos'),
+                      ),
+                      subtitle: Text(
+                        tr(
+                          'Add one-off expenses per day in All data',
+                          'Magdagdag ng isang gastusin para sa araw na ito',
+                        ),
                       ),
                       value: _dayExp,
                       onChanged: (v) => setState(() => _dayExp = v),
                     ),
                   if (_rev) ...[
                     ListTile(
-                      title: const Text('Expenses'),
+                      title: Text(tr('Expenses', 'Mga gastos')),
                       trailing: IconButton(
                         icon: const Icon(Icons.add),
                         onPressed: () => _editExpense(null),
@@ -1548,8 +1752,18 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                         ),
                       ),
                     SlimSwitchTile(
-                      title: const Text('Percentage after fixed costs'),
-                      subtitle: const Text('Off = percentage of gross revenue'),
+                      title: Text(
+                        tr(
+                          'Percentage after fixed costs',
+                          'Porsiyento matapos ibawas ang takdang gastos',
+                        ),
+                      ),
+                      subtitle: Text(
+                        tr(
+                          'Off = percentage of gross revenue',
+                          'Patayin para sa porsiyento ng kabuuang kita',
+                        ),
+                      ),
                       value: _after,
                       onChanged: (v) => setState(() => _after = v),
                     ),
@@ -1561,7 +1775,7 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           if (widget.initial != null) ...[
             const SizedBox(height: 40),
             ExpansionTile(
-              title: const Text('Reset records'),
+              title: Text(tr('Reset records', 'I-reset ang talaan')),
               children: [
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
@@ -1570,7 +1784,12 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
                   ),
                   onPressed: _exportAndReset,
                   icon: const Icon(Icons.delete_forever),
-                  label: const Text('Save visits as PDF, then delete them'),
+                  label: Text(
+                    tr(
+                      'Save visits as PDF, then delete them',
+                      'I-save bilang PDF at burahin ang mga pagbisita',
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1578,10 +1797,17 @@ class _ProfileFormPageState extends State<ProfileFormPage> {
           const SizedBox(height: 16),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: FilledButton(onPressed: _save, child: const Text('Save')),
+      bottomNavigationBar: Padding(
+        padding: EdgeInsets.only(bottom: room >= 200 ? keyboard : 0),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: FilledButton(
+              onPressed: _save,
+              child: Text(tr('Save', 'I-save')),
+            ),
+          ),
         ),
       ),
     );
